@@ -18,6 +18,8 @@ const BiographyView = {
 
     moonRoot: "",
     localCacheDir: "",
+    legacyCacheDir: "",
+    disposed: false,
     currentArtist: "",
     metadb: null,
     _pendingTrack: null,
@@ -52,9 +54,8 @@ const BiographyView = {
     LASTFM_KEY_PROP: "MonoLite.LastFmApiKey",
     // Compliant User-Agent per Wikimedia & MusicBrainz User-Agent policies
     USER_AGENT: "MonoLiteHD-foobar2000/2.0 (https://www.foobar2000.org/; foobar2000 JSplitter Biography)",
-    // Public Last.fm API key (from the open-source foo_enhanced_playcount component).
-    // Can be overridden per panel via the right-click menu ("Set Last.fm API Key...").
-    DEFAULT_LASTFM_KEY: "a1685abe5265b93cf2be4a70d181bf6b",
+    // User-supplied Last.fm API key (can be set via right-click -> "Set Last.fm API Key...").
+    DEFAULT_LASTFM_KEY: "",
     MAX_BIO_CHARS: 5000,
     SOURCES: [
         { id: "auto", label: "Auto (ZH \u2192 JA \u2192 EN Wikipedia)" },
@@ -74,12 +75,14 @@ const BiographyView = {
     tfMbid: fb.TitleFormat("$trim($if3(%musicbrainz_artistid%,%musicbrainz artist id%,))"),
 
     init(moonRoot) {
+        this.disposed = false;
         this.moonRoot = moonRoot;
-        this.localCacheDir = moonRoot + "cache\\biography\\";
+        this.localCacheDir = fb.ProfilePath + "mono_lite_HD_cache\\biography\\";
+        this.legacyCacheDir = moonRoot + "cache\\biography\\";
         this.scrollW = S(10);
         try {
             if (typeof utils.CreateFolder === "function") {
-                utils.CreateFolder(moonRoot + "cache");
+                utils.CreateFolder(fb.ProfilePath + "mono_lite_HD_cache");
                 utils.CreateFolder(this.localCacheDir);
                 utils.CreateFolder(this.localCacheDir + "wikipedia_zh");
                 utils.CreateFolder(this.localCacheDir + "wikipedia_ja");
@@ -87,6 +90,11 @@ const BiographyView = {
                 utils.CreateFolder(this.localCacheDir + "lastfm");
             }
         } catch (e) {}
+    },
+
+    dispose() {
+        this.disposed = true;
+        this._loadToken++;
     },
 
     setBounds(x, y, w, h) {
@@ -121,8 +129,9 @@ const BiographyView = {
     },
 
     _repaintIfVisible() {
+        if (this.disposed) return;
         if (typeof Shell === "undefined" || Shell.activeTab === "bio") {
-            window.Repaint();
+            try { window.Repaint(); } catch (e) {}
         }
     },
 
@@ -171,7 +180,7 @@ const BiographyView = {
         try {
             val = utils.InputBox(
                 window.ID,
-                "Enter Last.fm API Key (32-char hex; leave empty to use built-in key):\n\nApply at: https://www.last.fm/api/account/create",
+                "Enter your Last.fm API Key (32-char hex; leave empty to clear):\n\nApply at: https://www.last.fm/api/account/create",
                 "Last.fm API Key",
                 cur,
                 false
@@ -201,24 +210,49 @@ const BiographyView = {
         window.Repaint();
     },
 
+    _extractTagMbid(metadb) {
+        if (!metadb) return "";
+        try {
+            const tagMbid = (this.tfMbid.EvalWithMetadb(metadb) || "").trim();
+            return tagMbid.length === 36 ? tagMbid : "";
+        } catch (e) {
+            return "";
+        }
+    },
+
     // --- Track change / load pipeline --------------------------------------
     onTrackChanged(metadb, forceCheck = false) {
         const m = metadb || (fb.IsPlaying ? fb.GetNowPlaying() : fb.GetFocusItem());
         this.metadb = m;
         this._hasPending = false;
         if (!m) {
+            this._loadToken++;
             this.currentArtist = "";
             this.bioText = "No track selected. Play or select a track to view artist biography and photo.";
             this.bioSource = "";
             this.bioSourceUrl = "";
             this.mbUrl = "";
             this.artistImg = null;
+            this.loading = false;
             this._setParagraphs(this.bioText);
+            this._repaintIfVisible();
             return;
         }
 
         const artist = (this.tfArtist.EvalWithMetadb(m) || "").trim();
-        if (!artist || artist === "?") return;
+        if (!artist || artist === "?") {
+            this._loadToken++;
+            this.currentArtist = "";
+            this.bioText = "No artist metadata available for this track.";
+            this.bioSource = "";
+            this.bioSourceUrl = "";
+            this.mbUrl = "";
+            this.artistImg = null;
+            this.loading = false;
+            this._setParagraphs(this.bioText);
+            this._repaintIfVisible();
+            return;
+        }
         if (!forceCheck && artist === this.currentArtist && this.bioText) return;
 
         this.currentArtist = artist;
@@ -229,6 +263,7 @@ const BiographyView = {
 
         const src = this._getSource();
         const token = ++this._loadToken;
+        const tagMbid = this._extractTagMbid(m);
 
         // 1. Local caches (MonoLite own per-source cache + read-only WilB cache)
         const cached = this._tryLoadFromCaches(artist, src);
@@ -260,7 +295,7 @@ const BiographyView = {
         this.loading = true;
         this._setParagraphs(this.bioText);
         this._repaintIfVisible();
-        this._fetchBySource(artist, src, token);
+        this._fetchBySource(artist, src, token, tagMbid);
     },
 
     _sanitizeFilename(name) {
@@ -316,6 +351,10 @@ const BiographyView = {
         const safe = this._sanitizeFilename(artist);
         const firstChar = safe.charAt(0).toLowerCase();
         const wilbBase = fb.ProfilePath + "cache\\biography\\biography-cache\\";
+        const ownRoots = [this.localCacheDir];
+        if (this.legacyCacheDir && this.legacyCacheDir !== this.localCacheDir) {
+            ownRoots.push(this.legacyCacheDir);
+        }
 
         if (src === "auto" || src === "local") {
             const perLang = [
@@ -323,16 +362,19 @@ const BiographyView = {
                 { dir: "wikipedia_ja", label: "Wikipedia (JA)" },
                 { dir: "wikipedia_en", label: "Wikipedia (EN)" }
             ];
-            for (let e = 0; e < perLang.length; e++) {
-                const hitOwn = this._readOwnCache(`${this.localCacheDir}${perLang[e].dir}\\`, safe, perLang[e].label);
-                if (hitOwn) return hitOwn;
+            for (let r = 0; r < ownRoots.length; r++) {
+                const root = ownRoots[r];
+                for (let e = 0; e < perLang.length; e++) {
+                    const hitOwn = this._readOwnCache(`${root}${perLang[e].dir}\\`, safe, perLang[e].label);
+                    if (hitOwn) return hitOwn;
+                }
+                if (src === "local") {
+                    const hitLfm = this._readOwnCache(`${root}lastfm\\`, safe, "Last.fm (Local Cache)");
+                    if (hitLfm) return hitLfm;
+                }
+                const own = this._readOwnCache(root, safe, "MonoLite Cache (Wikipedia)");
+                if (own) return own;
             }
-            if (src === "local") {
-                const hitLfm = this._readOwnCache(`${this.localCacheDir}lastfm\\`, safe, "Last.fm (Local Cache)");
-                if (hitLfm) return hitLfm;
-            }
-            const own = this._readOwnCache(this.localCacheDir, safe, "MonoLite Cache (Wikipedia)");
-            if (own) return own;
 
             const order = [
                 { dir: "wikipedia", label: "Wikipedia (Local Cache)" },
@@ -347,13 +389,18 @@ const BiographyView = {
         }
 
         if (src === "zh" || src === "ja" || src === "en") {
-            const dir = `${this.localCacheDir}wikipedia_${src}\\`;
-            return this._readOwnCache(dir, safe, `Wikipedia (${src.toUpperCase()})`);
+            for (let r = 0; r < ownRoots.length; r++) {
+                const hit = this._readOwnCache(`${ownRoots[r]}wikipedia_${src}\\`, safe, `Wikipedia (${src.toUpperCase()})`);
+                if (hit) return hit;
+            }
+            return null;
         }
 
         if (src === "lastfm") {
-            const own = this._readOwnCache(`${this.localCacheDir}lastfm\\`, safe, "Last.fm (Local Cache)");
-            if (own) return own;
+            for (let r = 0; r < ownRoots.length; r++) {
+                const own = this._readOwnCache(`${ownRoots[r]}lastfm\\`, safe, "Last.fm (Local Cache)");
+                if (own) return own;
+            }
             const hit = this._findWilbBio(wilbBase, "lastfm", firstChar, safe);
             if (hit) return { text: hit.text, source: "Last.fm (Local Cache)", image: hit.image };
             return null;
@@ -442,9 +489,14 @@ const BiographyView = {
             }
 
             if (skipSection) continue;
-            // Drop orphan heading if next content would exceed budget
+            // Enforce MAX_BIO_CHARS even on the very first paragraph
             if (totalLen + ln.length > this.MAX_BIO_CHARS) {
                 if (out.length > 0) break;
+                const remain = Math.max(1, this.MAX_BIO_CHARS - totalLen);
+                const clipped = ln.slice(0, remain).trim() + "\u2026";
+                out.push(clipped);
+                totalLen += clipped.length + 2;
+                break;
             }
             out.push(ln);
             totalLen += ln.length + 2;
@@ -534,20 +586,26 @@ const BiographyView = {
         return false;
     },
 
+    _isSafeHttpUrl(url) {
+        return typeof url === "string" && /^https?:\/\/[^\s"'<>`\x00-\x1f\x7f]+$/i.test(url);
+    },
+
     _openUrl(url) {
-        if (!url || !/^https?:\/\//i.test(url)) return;
+        if (!this._isSafeHttpUrl(url)) return;
+        try {
+            if (typeof utils.Run === "function") {
+                utils.Run(url);
+                return;
+            }
+        } catch (e) {}
         try {
             if (!this._wsh) this._wsh = new ActiveXObject("WScript.Shell");
             this._wsh.Run(`"${url}"`, 1, false);
-        } catch (e) {
-            try {
-                if (typeof utils.Run === "function") utils.Run(url);
-            } catch (e2) {}
-        }
+        } catch (e) {}
     },
 
     async _downloadArtistImage(imgUrl, dir, artist, token) {
-        if (!imgUrl || typeof http === "undefined" || typeof http.DownloadAsync !== "function") return null;
+        if (!this._isSafeHttpUrl(imgUrl) || typeof http === "undefined" || typeof http.DownloadAsync !== "function") return null;
         const safe = this._sanitizeFilename(artist);
         const dest = `${dir}${safe}.jpg`;
         const tmpDest = `${dir}${safe}.jpg.tmp`;
@@ -587,10 +645,11 @@ const BiographyView = {
     },
 
     _isStale(artist, token) {
-        return token !== this._loadToken || artist !== this.currentArtist;
+        return this.disposed || token !== this._loadToken || artist !== this.currentArtist;
     },
 
     _applyResult(text, sourceLabel, image, sourceUrl = "", mbUrl = "") {
+        if (this.disposed) return;
         this.bioText = text;
         this.bioSource = sourceLabel;
         this.bioSourceUrl = sourceUrl || "";
@@ -601,9 +660,9 @@ const BiographyView = {
         this._repaintIfVisible();
     },
 
-    _fetchBySource(artist, src, token) {
-        if (src === "auto") return this._fetchWikipediaChain(artist, ["zh", "ja", "en"], token);
-        if (src === "zh" || src === "ja" || src === "en") return this._fetchWikipediaLangFlow(artist, src, token);
+    _fetchBySource(artist, src, token, tagMbid = "") {
+        if (src === "auto") return this._fetchWikipediaChain(artist, ["zh", "ja", "en"], token, tagMbid);
+        if (src === "zh" || src === "ja" || src === "en") return this._fetchWikipediaLangFlow(artist, src, token, tagMbid);
         if (src === "lastfm") return this._fetchLastFm(artist, token);
     },
 
@@ -664,16 +723,10 @@ const BiographyView = {
     },
 
     // Returns { text, mbUrl }
-    async _fetchMusicBrainzMeta(artist, token, wikidataQid = "", shortDesc = "") {
+    async _fetchMusicBrainzMeta(artist, token, wikidataQid = "", shortDesc = "", tagMbid = "") {
         try {
             // 1) Try direct MBID lookup first (bypasses MusicBrainz search-shed 503s)
-            let mbid = "";
-            if (this.metadb) {
-                try {
-                    const tagMbid = (this.tfMbid.EvalWithMetadb(this.metadb) || "").trim();
-                    if (tagMbid.length === 36) mbid = tagMbid;
-                } catch (e) {}
-            }
+            let mbid = (tagMbid && tagMbid.length === 36) ? tagMbid : "";
             if (!mbid && wikidataQid) {
                 mbid = await this._resolveMbidFromWikidata(wikidataQid, artist, token);
                 if (this._isStale(artist, token)) return { text: "", mbUrl: "" };
@@ -743,7 +796,7 @@ const BiographyView = {
                 const keys = Object.keys(pages);
                 for (let i = 0; i < keys.length; i++) {
                     const pg = pages[keys[i]];
-                    if (pg && !pg.missing && pg.title && !(pg.pageprops && "disambiguation" in pg.pageprops)) {
+                    if (pg && !("missing" in pg) && pg.title && !(pg.pageprops && "disambiguation" in pg.pageprops)) {
                         return pg.title;
                     }
                 }
@@ -778,7 +831,7 @@ const BiographyView = {
         return null;
     },
 
-    async _fetchWikipediaLang(artist, lang, token) {
+    async _fetchWikipediaLang(artist, lang, token, tagMbid = "") {
         const title = await this._resolveWikiTitle(artist, lang, token);
         if (!title || this._isStale(artist, token)) return null;
 
@@ -793,13 +846,13 @@ const BiographyView = {
             const keys = Object.keys(pages);
             for (let i = 0; i < keys.length; i++) {
                 const pg = pages[keys[i]];
-                if (pg && !pg.missing && pg.extract && pg.extract.length > 30) {
+                if (pg && !("missing" in pg) && pg.extract && pg.extract.length > 30) {
                     let text = this._formatWikiExtract(pg.extract);
                     if (!text || text.length < 30) continue;
 
                     const qid = (pg.pageprops && pg.pageprops.wikibase_item) || "";
                     const shortDesc = (pg.pageprops && pg.pageprops["wikibase-shortdesc"]) || "";
-                    const mbRes = await this._fetchMusicBrainzMeta(artist, token, qid, shortDesc);
+                    const mbRes = await this._fetchMusicBrainzMeta(artist, token, qid, shortDesc, tagMbid);
                     if (this._isStale(artist, token)) return null;
 
                     if (mbRes.text) {
@@ -810,12 +863,13 @@ const BiographyView = {
                     const label = `Wikipedia (${lang.toUpperCase()})`;
                     const safe = this._sanitizeFilename(artist);
                     const dir = `${this.localCacheDir}wikipedia_${lang}\\`;
+                    const imgUrl = (pg.thumbnail && pg.thumbnail.source) || "";
+                    const img = await this._downloadArtistImage(imgUrl, dir, artist, token);
+                    if (this._isStale(artist, token)) return null;
                     this._writeCacheText(dir, safe, text);
                     this._writeCacheMeta(dir, safe, { sourceLabel: label, sourceUrl: sourceUrl, mbUrl: mbRes.mbUrl });
                     // Remove stale flat legacy cache if present so it won't shadow fresh cache
                     this._deleteFileSafe(`${this.localCacheDir}${safe}.txt`);
-                    const imgUrl = (pg.thumbnail && pg.thumbnail.source) || "";
-                    const img = await this._downloadArtistImage(imgUrl, dir, artist, token);
                     return { text: text, image: img, sourceUrl: sourceUrl, mbUrl: mbRes.mbUrl };
                 }
             }
@@ -823,10 +877,10 @@ const BiographyView = {
         return null;
     },
 
-    async _fetchWikipediaLangFlow(artist, lang, token) {
+    async _fetchWikipediaLangFlow(artist, lang, token, tagMbid = "") {
         let res = null;
         try {
-            res = await this._fetchWikipediaLang(artist, lang, token);
+            res = await this._fetchWikipediaLang(artist, lang, token, tagMbid);
         } catch (e) {}
         if (this._isStale(artist, token)) return;
         const label = `Wikipedia (${lang.toUpperCase()})`;
@@ -843,13 +897,13 @@ const BiographyView = {
         this._repaintIfVisible();
     },
 
-    async _fetchWikipediaChain(artist, langs, token) {
+    async _fetchWikipediaChain(artist, langs, token, tagMbid = "") {
         for (let i = 0; i < langs.length; i++) {
             if (this._isStale(artist, token)) return;
             const lang = langs[i];
             let res = null;
             try {
-                res = await this._fetchWikipediaLang(artist, lang, token);
+                res = await this._fetchWikipediaLang(artist, lang, token, tagMbid);
             } catch (e) {}
             if (this._isStale(artist, token)) return;
             if (res && res.text) {
@@ -859,7 +913,7 @@ const BiographyView = {
         }
 
         if (!this._isStale(artist, token)) {
-            const mbRes = await this._fetchMusicBrainzMeta(artist, token);
+            const mbRes = await this._fetchMusicBrainzMeta(artist, token, "", "", tagMbid);
             if (!this._isStale(artist, token) && mbRes.text) {
                 this._applyResult(mbRes.text, "MusicBrainz", null, mbRes.mbUrl, "");
                 return;
@@ -877,6 +931,14 @@ const BiographyView = {
     // --- Last.fm (full bio + stats + tags + similar artists) ----------------
     async _fetchLastFm(artist, token) {
         const key = this._getLastFmKey();
+        if (!key) {
+            this.loading = false;
+            this.bioSource = "Last.fm";
+            this.bioText = `No Last.fm API Key configured.\n\nSuggestions:\n• Right-click -> "Set Last.fm API Key..." to enter your own key (https://www.last.fm/api/account/create)\n• Or right-click -> "Biography Source" to switch to Wikipedia (ZH/JA/EN).`;
+            this._setParagraphs(this.bioText);
+            this._repaintIfVisible();
+            return;
+        }
         const url = `https://ws.audioscrobbler.com/2.0/?method=artist.getInfo&artist=${encodeURIComponent(artist)}&api_key=${encodeURIComponent(key)}&format=json&autocorrect=1`;
         let r = null;
         try {
@@ -916,14 +978,12 @@ const BiographyView = {
             if (text && text.length > 20) {
                 const safe = this._sanitizeFilename(artist);
                 const dir = `${this.localCacheDir}lastfm\\`;
-                const sourceUrl = (a.url && /^https?:\/\//i.test(a.url))
+                const sourceUrl = this._isSafeHttpUrl(a.url)
                     ? a.url
                     : `https://www.last.fm/music/${encodeURIComponent(artist)}`;
                 const mbUrl = (a.mbid && a.mbid.length === 36)
                     ? `https://musicbrainz.org/artist/${encodeURIComponent(a.mbid)}`
                     : "";
-                this._writeCacheText(dir, safe, text);
-                this._writeCacheMeta(dir, safe, { sourceLabel: "Last.fm", sourceUrl: sourceUrl, mbUrl: mbUrl });
                 let imgUrl = "";
                 const imgs = a.image || [];
                 for (let i = 0; i < imgs.length; i++) {
@@ -935,6 +995,8 @@ const BiographyView = {
                 }
                 const img = await this._downloadArtistImage(imgUrl, dir, artist, token);
                 if (this._isStale(artist, token)) return;
+                this._writeCacheText(dir, safe, text);
+                this._writeCacheMeta(dir, safe, { sourceLabel: "Last.fm", sourceUrl: sourceUrl, mbUrl: mbUrl });
                 this._applyResult(text, "Last.fm", img, sourceUrl, mbUrl);
                 return;
             }
@@ -1203,15 +1265,19 @@ const BiographyView = {
         return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
     },
 
-    onMouseMove(x, y) {
+    onMouseMove(x, y, mask) {
         if (this.dragScroll) {
-            const sb = this._getScrollbarGeom();
-            const avail = Math.max(1, sb.bodyH - sb.thumbH);
-            const dy = y - this.dragScrollStartY;
-            this.scrollY = this.dragScrollInitY + (dy / avail) * sb.maxScroll;
-            this._clampScroll();
-            window.RepaintRect(this.x, this.y, this.w, this.h);
-            return;
+            if (typeof mask === "number" && (mask & MK_LBUTTON) === 0) {
+                this.dragScroll = false;
+            } else {
+                const sb = this._getScrollbarGeom();
+                const avail = Math.max(1, sb.bodyH - sb.thumbH);
+                const dy = y - this.dragScrollStartY;
+                this.scrollY = this.dragScrollInitY + (dy / avail) * sb.maxScroll;
+                this._clampScroll();
+                window.RepaintRect(this.x, this.y, this.w, this.h);
+                return;
+            }
         }
 
         // Header pill hover detection (clickable only when URL is valid)
@@ -1351,6 +1417,7 @@ const BiographyView = {
             return;
         }
         const token = ++this._loadToken;
+        const tagMbid = this._extractTagMbid(this.metadb);
         this.loading = true;
         this.bioSource = "Online";
         this.bioSourceUrl = "";
@@ -1358,7 +1425,7 @@ const BiographyView = {
         this.bioText = `Refreshing biography for "${artist}"...`;
         this._setParagraphs(this.bioText);
         window.Repaint();
-        this._fetchBySource(artist, src, token);
+        this._fetchBySource(artist, src, token, tagMbid);
     },
 
     onMouseWheel(step) {

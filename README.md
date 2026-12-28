@@ -10,7 +10,7 @@
 - **顶栏与底栏控制**：
   - 顶栏：左侧边栏开关、`tracklist` / `library` / `bio` / `lyrics` / `cover` 五大视图切换、设置菜单（内嵌 foobar2000 原生 `File / Edit / View / Playback / Library / Help` 根菜单）、一键折叠/展开专辑组。
   - 底栏：播放控制、对数音量滑块、进度条（支持拖拽与滚轮快进/快退）、播放顺序切换、首选项入口。
-- **Tracklist（播放列表）**：专辑分组与多 Disc 聚合、`%discsubtitle%` 分碟标题与分隔线、非专辑艺人自动显示 `· Artist` 后缀、星级/播放指示、单行播放次数圆角微标（按 `%recorded_play_count% → %lastfm_play_count% → %play_count%` 回退）、正在播放行右侧实时刷新 `播放时长 | 歌曲全长`、超长歌名/艺人自动渐隐截断（播放行自动慢速左右滚动防遮挡）、折叠专辑、键盘导航（`Ctrl+A` / `Delete` / `Enter` / 方向键 / `PgUp` / `PgDn`）及完整 foobar2000 原生右键菜单。
+- **Tracklist（播放列表）**：专辑分组与多 Disc 聚合、`%discsubtitle%` 分碟标题与分隔线、非专辑艺人自动显示 `· Artist` 后缀、星级/播放指示、单行播放次数圆角微标（按 `%recorded_play_count% → %lastfm_play_count% → %play_count%` 回退）、正在播放行右侧实时刷新 `播放时长 | 歌曲全长`、超长歌名/艺人自动渐隐截断（播放行自动慢速左右滚动防遮挡）、折叠专辑（右键支持开启 `Auto Expand/Collapse Playing Group` 在折叠模式下跨专辑切歌时自动折叠上一组并展开新组）、键盘导航（`Ctrl+A` / `Delete` / `Enter` / 方向键 / `PgUp` / `PgDn`）及完整 foobar2000 原生右键菜单。
 - **Biography（歌手简介）**：
   - 自动抓取简洁版 Wikipedia（中文 / 日文 / 英文，自动过滤冗长履历、成员表格及参考文献）+ MusicBrainz 结构化艺人信息（类型、地区、活跃年代、流派）+ 艺人顶部肖像图，也支持切换 Last.fm 或仅本地缓存。
   - 刷新成功后自动覆写本地缓存（文本、图片与链接元数据），避免重复抓取。

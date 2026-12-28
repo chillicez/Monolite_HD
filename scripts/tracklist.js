@@ -28,7 +28,11 @@ const TracklistView = {
     scrollTimer: null,
 
     collapsedMap: {}, // groupKey -> boolean
+    AUTO_COLLAPSE_PROP: "MonoLite.AutoCollapseGroups",
+    autoCollapse: !!window.GetProperty("MonoLite.AutoCollapseGroups", false),
+    _lastPlayingGroupKey: "",
     hoverVRow: -1,
+    hoverArtistRow: -1,
     dragScroll: false,
     dragScrollStartY: 0,
     dragScrollInitY: 0,
@@ -83,11 +87,15 @@ const TracklistView = {
         this._resetMarquee();
         this.updateMetrics();
         ArtCache.clearThumbs();
-        // Clear cached text width measurements when DPI changes
-        for (let i = 0; i < this.vrows.length; i++) {
-            const vr = this.vrows[i];
-            if (vr.type === "track") { vr.track._tw = undefined; vr.track._aw = undefined; }
-            if (vr.type === "disc") { vr._lw = undefined; vr._sw = undefined; }
+        // Clear cached text width measurements across all groups (including collapsed ones)
+        for (let i = 0; i < this.groups.length; i++) {
+            const grp = this.groups[i];
+            grp._artistW = undefined;
+            grp._artistRect = null;
+            for (let t = 0; t < grp.tracks.length; t++) {
+                grp.tracks[t]._tw = undefined;
+                grp.tracks[t]._aw = undefined;
+            }
         }
         this.relayoutVirtualRows();
     },
@@ -569,7 +577,8 @@ const TracklistView = {
             const isHover = !this.scrollTimer && (i === this.hoverVRow);
             if (vr.type === "group") {
                 const groupPlaying = playingPlIndex >= vr.group.startPlIndex && playingPlIndex <= vr.group.endPlIndex;
-                this._paintGroupHeader(gr, vr.group, this.x, screenY, innerW, vr.h, groupPlaying, isHover);
+                const isArtistHover = isHover && (i === this.hoverArtistRow);
+                this._paintGroupHeader(gr, vr.group, this.x, screenY, innerW, vr.h, groupPlaying, isHover, isArtistHover);
             } else if (vr.type === "disc") {
                 this._paintDiscHeader(gr, vr, this.x, screenY, innerW, vr.h, isHover);
             } else {
@@ -589,7 +598,76 @@ const TracklistView = {
         return (this.totalH > this.h) ? Math.max(0, this.w - this.scrollW) : this.w;
     },
 
-    _paintGroupHeader(gr, grp, x, y, w, h, isPlayingGroup, isHover) {
+    _isClickableArtist(name) {
+        if (!name) return false;
+        const low = name.trim().toLowerCase();
+        return low.length > 0 && low !== "various artists" && low !== "unknown artist" && low !== "va";
+    },
+
+    _hitTestArtist(vrowIdx, x, y) {
+        if (vrowIdx < 0 || vrowIdx >= this.vrows.length) return false;
+        const vr = this.vrows[vrowIdx];
+        if (vr.type !== "group" || !vr.group._artistRect) return false;
+        const r = vr.group._artistRect;
+        return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    },
+
+    _openArtistPlaylist(grp) {
+        if (!grp || !grp.metadb || !this._isClickableArtist(grp.albumArtist)) return;
+
+        // 1. Prefer explicit ALBUM ARTIST metadata; only fall back to group's artist when absent
+        let targetArtist = "";
+        try {
+            targetArtist = (fb.TitleFormat("$meta(album artist)").EvalWithMetadb(grp.metadb) || "").trim();
+        } catch (e) {}
+        if (!targetArtist) {
+            targetArtist = (grp.albumArtist || "").trim();
+        }
+        if (!this._isClickableArtist(targetArtist)) return;
+
+        // 2. If a playlist for this artist already exists, switch to it directly without creating a new one
+        const low = targetArtist.toLowerCase();
+        for (let i = 0; i < plman.PlaylistCount; i++) {
+            const pName = (plman.GetPlaylistName(i) || "").trim().toLowerCase();
+            if (
+                pName === low ||
+                pName === `artist: ${low}` ||
+                pName === `quicksearch: ${low}` ||
+                pName === `quicksearch [${low}]` ||
+                pName === `[${low}]`
+            ) {
+                plman.ActivePlaylist = i;
+                return;
+            }
+        }
+
+        // 3. Query Media Library, sort for clean album/disc/track grouping, create & activate playlist
+        const safe = targetArtist.replace(/"/g, '\\"');
+        try {
+            const lib = fb.GetLibraryItems();
+            let items = null;
+            try {
+                items = fb.GetQueryItems(lib, `%album artist% IS "${safe}" OR %artist% IS "${safe}"`);
+            } catch (e) {}
+            if (!items || items.Count === 0) {
+                try {
+                    items = fb.GetQueryItems(lib, `%album artist% HAS "${safe}" OR %artist% HAS "${safe}"`);
+                } catch (e) {}
+            }
+            if (!items || items.Count === 0) return;
+
+            const tfSort = fb.TitleFormat("%album artist% | %date% | %album% | $num(%discnumber%,3) | $num(%tracknumber%,3) | %title%");
+            items.OrderByFormat(tfSort, 1);
+
+            const plName = `Artist: ${targetArtist}`;
+            const plIdx = plman.FindOrCreatePlaylist(plName, false);
+            plman.ClearPlaylist(plIdx);
+            plman.InsertPlaylistItems(plIdx, 0, items, false);
+            plman.ActivePlaylist = plIdx;
+        } catch (e) {}
+    },
+
+    _paintGroupHeader(gr, grp, x, y, w, h, isPlayingGroup, isHover, isArtistHover) {
         // MonoLite silver album group card + bottom bevel gradient
         gr.FillSolidRect(x, y, w, h, COL.grpBgTop);
         const gradH = S(14);
@@ -599,6 +677,13 @@ const TracklistView = {
         fillGradV(gr, x, y + h - gradH, w, gradH, COL.grpBgTop, COL.grpBgBot);
         if (isHover) {
             gr.FillSolidRect(x, y, w, h, RGBA(255, 255, 255, 35));
+        }
+        // Collapsed group that is currently selected (clicked): slightly darker tint
+        if (grp.collapsed) {
+            const selPl = plman.ActivePlaylist;
+            if (selPl >= 0 && plman.IsPlaylistItemSelected(selPl, grp.startPlIndex) && plman.IsPlaylistItemSelected(selPl, grp.endPlIndex)) {
+                gr.FillSolidRect(x, y, w, h, RGBA(0, 0, 0, 22));
+            }
         }
         const lw = S1(1);
         gr.FillSolidRect(x, y, w, lw, COL.grpTopHi);
@@ -647,16 +732,36 @@ const TracklistView = {
         if (grp.date) metaTags.push(grp.date);
         if (grp.totalDuration > 0) metaTags.push(formatTime(grp.totalDuration));
         if (grp.codec) metaTags.push(grp.codec);
-        const subStr = grp.albumArtist + (metaTags.length ? `  (${metaTags.join(" \u00B7 ")})` : "");
+        const metaStr = metaTags.length ? `  (${metaTags.join(" \u00B7 ")})` : "";
+        const subStr = grp.albumArtist + metaStr;
 
         const titleY = y + S(17);
         const subY = y + S(45);
 
+        if (grp._artistW === undefined) grp._artistW = gr.CalcTextWidth(grp.albumArtist, fSub);
+        if (this._isClickableArtist(grp.albumArtist)) {
+            grp._artistRect = { x: textX, y: subY, w: Math.min(grp._artistW, textMaxW), h: S(22) };
+        } else {
+            grp._artistRect = null;
+        }
+
         gr.GdiDrawText(titleStr, fTitle, COL.white, textX, titleY + 1, textMaxW, S(26), DT_LV);
         gr.GdiDrawText(titleStr, fTitle, COL.grpTitle, textX, titleY, textMaxW, S(26), DT_LV);
 
-        gr.GdiDrawText(subStr, fSub, COL.white, textX, subY + 1, textMaxW, S(22), DT_LV);
-        gr.GdiDrawText(subStr, fSub, COL.grpSub, textX, subY, textMaxW, S(22), DT_LV);
+        if (isArtistHover && grp._artistRect) {
+            const fSubUl = Fonts.get(12, 4);
+            const aw = Math.min(grp._artistW + S(2), textMaxW);
+            gr.GdiDrawText(grp.albumArtist, fSubUl, COL.white, textX, subY + 1, aw, S(22), DT_LV);
+            gr.GdiDrawText(grp.albumArtist, fSubUl, COL.grpTitle, textX, subY, aw, S(22), DT_LV);
+            if (metaStr && grp._artistW < textMaxW) {
+                const remW = textMaxW - grp._artistW;
+                gr.GdiDrawText(metaStr, fSub, COL.white, textX + grp._artistW, subY + 1, remW, S(22), DT_LV);
+                gr.GdiDrawText(metaStr, fSub, COL.grpSub, textX + grp._artistW, subY, remW, S(22), DT_LV);
+            }
+        } else {
+            gr.GdiDrawText(subStr, fSub, COL.white, textX, subY + 1, textMaxW, S(22), DT_LV);
+            gr.GdiDrawText(subStr, fSub, COL.grpSub, textX, subY, textMaxW, S(22), DT_LV);
+        }
     },
 
     _paintDiscHeader(gr, vr, x, y, w, h, isHover) {
@@ -875,25 +980,62 @@ const TracklistView = {
         }
     },
 
+    hasAnyCollapsed() {
+        for (let i = 0; i < this.groups.length; i++) {
+            if (this.groups[i].collapsed) return true;
+        }
+        return false;
+    },
+
     onPlaybackNewTrack(metadb) {
         this._resetMarquee();
-        if (!fb.CursorFollowPlayback) return;
         const plIdx = plman.ActivePlaylist;
         const loc = plman.GetPlayingItemLocation();
-        if (loc && loc.IsValid && loc.PlaylistIndex === plIdx) {
-            // Auto-expand if playing group was collapsed
-            for (let g = 0; g < this.groups.length; g++) {
-                const grp = this.groups[g];
-                if (loc.PlaylistItemIndex >= grp.startPlIndex && loc.PlaylistItemIndex <= grp.endPlIndex) {
-                    if (grp.collapsed) {
-                        grp.collapsed = false;
-                        this.collapsedMap[grp.key] = false;
-                        this.relayoutVirtualRows();
+        if (!loc || !loc.IsValid || loc.PlaylistIndex !== plIdx) return;
+
+        let newGrp = null;
+        for (let g = 0; g < this.groups.length; g++) {
+            const grp = this.groups[g];
+            if (loc.PlaylistItemIndex >= grp.startPlIndex && loc.PlaylistItemIndex <= grp.endPlIndex) {
+                newGrp = grp;
+                break;
+            }
+        }
+        if (!newGrp) return;
+
+        let changed = false;
+        const prevKey = this._lastPlayingGroupKey;
+        this._lastPlayingGroupKey = newGrp.key;
+
+        if (this.autoCollapse && this.hasAnyCollapsed()) {
+            if (prevKey && prevKey !== newGrp.key) {
+                for (let g = 0; g < this.groups.length; g++) {
+                    if (this.groups[g].key === prevKey && !this.groups[g].collapsed) {
+                        this.groups[g].collapsed = true;
+                        this.collapsedMap[prevKey] = true;
+                        changed = true;
+                        break;
                     }
-                    break;
                 }
             }
+            if (newGrp.collapsed) {
+                newGrp.collapsed = false;
+                this.collapsedMap[newGrp.key] = false;
+                changed = true;
+            }
+        }
+
+        if (fb.CursorFollowPlayback) {
+            if (newGrp.collapsed) {
+                newGrp.collapsed = false;
+                this.collapsedMap[newGrp.key] = false;
+                changed = true;
+            }
+            if (changed) this.relayoutVirtualRows();
             this.scrollToPlaylistIndex(loc.PlaylistItemIndex);
+        } else if (changed) {
+            this.relayoutVirtualRows();
+            window.RepaintRect(this.x, this.y, this.w, this.h);
         }
     },
 
@@ -938,16 +1080,20 @@ const TracklistView = {
     // --- Mouse & Keyboard Interaction ---
     onMouseMove(x, y, mask) {
         if (this.dragScroll) {
-            this._stopScrollAnim();
-            const { thumbH, trackH } = this._getScrollbarThumb();
-            const avail = Math.max(1, trackH - thumbH);
-            const dy = y - this.dragScrollStartY;
-            const maxScroll = Math.max(0, this.totalH - this.h);
-            this.scrollY = this.dragScrollInitY + (dy / avail) * maxScroll;
-            this.targetScrollY = this.scrollY;
-            this.clampScroll();
-            window.RepaintRect(this.x, this.y, this.w, this.h);
-            return;
+            if (typeof mask === "number" && (mask & MK_LBUTTON) === 0) {
+                this.dragScroll = false;
+            } else {
+                this._stopScrollAnim();
+                const { thumbH, trackH } = this._getScrollbarThumb();
+                const avail = Math.max(1, trackH - thumbH);
+                const dy = y - this.dragScrollStartY;
+                const maxScroll = Math.max(0, this.totalH - this.h);
+                this.scrollY = this.dragScrollInitY + (dy / avail) * maxScroll;
+                this.targetScrollY = this.scrollY;
+                this.clampScroll();
+                window.RepaintRect(this.x, this.y, this.w, this.h);
+                return;
+            }
         }
 
         const needScroll = this.totalH > this.h;
@@ -956,24 +1102,41 @@ const TracklistView = {
             this.scrollHover = overScroll;
             window.RepaintRect(this.x + this.w - this.scrollW - 2, this.y, this.scrollW + 2, this.h);
         }
-        if (overScroll) return;
+        if (overScroll) {
+            if (this.hoverArtistRow !== -1) {
+                const prevA = this.hoverArtistRow;
+                this.hoverArtistRow = -1;
+                this._repaintVRow(prevA);
+            }
+            return;
+        }
 
         const idx = this._findRowAtY(y - this.y + this.scrollY);
-        if (idx !== this.hoverVRow) {
+        const newArtistRow = this._hitTestArtist(idx, x, y) ? idx : -1;
+        if (newArtistRow !== -1) {
+            window.SetCursor(IDC_HAND);
+        }
+        if (idx !== this.hoverVRow || newArtistRow !== this.hoverArtistRow) {
             const prev = this.hoverVRow;
+            const prevA = this.hoverArtistRow;
             this.hoverVRow = idx;
+            this.hoverArtistRow = newArtistRow;
             this._repaintVRow(prev);
+            if (prevA !== prev) this._repaintVRow(prevA);
             this._repaintVRow(idx);
         }
     },
 
     onMouseLeave() {
-        if (this.hoverVRow !== -1 || this.scrollHover) {
+        if (this.hoverVRow !== -1 || this.hoverArtistRow !== -1 || this.scrollHover) {
             const prev = this.hoverVRow;
+            const prevA = this.hoverArtistRow;
             this.hoverVRow = -1;
+            this.hoverArtistRow = -1;
             const hadScrollHover = this.scrollHover;
             this.scrollHover = false;
             this._repaintVRow(prev);
+            if (prevA !== prev) this._repaintVRow(prevA);
             if (hadScrollHover) {
                 window.RepaintRect(this.x + this.w - this.scrollW - 2, this.y, this.scrollW + 2, this.h);
             }
@@ -1014,6 +1177,11 @@ const TracklistView = {
         const shift = (mask & MK_SHIFT) !== 0;
 
         if (vr.type === "group") {
+            // Clicking artist link triggers foo_quicksearch for same artist
+            if (this._hitTestArtist(rIdx, x, y)) {
+                this._openArtistPlaylist(vr.group);
+                return;
+            }
             // Clicking right badge toggles group collapse; clicking main header selects entire album
             const innerW = this.totalH > this.h ? this.w - this.scrollW : this.w;
             if (x >= this.x + innerW - S(64)) {
@@ -1075,6 +1243,7 @@ const TracklistView = {
         const vr = this.vrows[rIdx];
 
         if (vr.type === "group") {
+            if (this._hitTestArtist(rIdx, x, y)) return;
             vr.group.collapsed = !vr.group.collapsed;
             this.collapsedMap[vr.group.key] = vr.group.collapsed;
             this.relayoutVirtualRows();
@@ -1113,21 +1282,42 @@ const TracklistView = {
         }
 
         const selItems = plman.GetPlaylistSelectedItems(plIdx);
-        if (!selItems || selItems.Count === 0) return false;
+        const hasSel = !!(selItems && selItems.Count > 0);
 
         const menu = window.CreatePopupMenu();
         const cmm = fb.CreateContextMenuManager();
 
-        menu.AppendMenuItem(MF_STRING, 2, "Remove from Playlist");
-        menu.AppendMenuSeparator();
-        cmm.InitContext(selItems);
-        cmm.BuildMenu(menu, 100, -1);
+        if (hasSel) {
+            menu.AppendMenuItem(MF_STRING, 2, "Remove from Playlist");
+        }
+        menu.AppendMenuItem(this.autoCollapse ? (MF_STRING | MF_CHECKED) : MF_STRING, 3, "Auto Expand/Collapse Playing Group");
+
+        if (hasSel) {
+            menu.AppendMenuSeparator();
+            cmm.InitContext(selItems);
+            cmm.BuildMenu(menu, 100, -1);
+        }
 
         const ret = menu.TrackPopupMenu(x, y);
-        if (ret === 2) {
+        if (ret === 2 && hasSel) {
             plman.UndoBackup(plIdx);
             plman.RemovePlaylistSelection(plIdx, false);
-        } else if (ret >= 100) {
+        } else if (ret === 3) {
+            this.autoCollapse = !this.autoCollapse;
+            window.SetProperty(this.AUTO_COLLAPSE_PROP, this.autoCollapse);
+            if (this.autoCollapse && fb.IsPlaying) {
+                const loc = plman.GetPlayingItemLocation();
+                if (loc && loc.IsValid && loc.PlaylistIndex === plIdx) {
+                    for (let g = 0; g < this.groups.length; g++) {
+                        const grp = this.groups[g];
+                        if (loc.PlaylistItemIndex >= grp.startPlIndex && loc.PlaylistItemIndex <= grp.endPlIndex) {
+                            this._lastPlayingGroupKey = grp.key;
+                            break;
+                        }
+                    }
+                }
+            }
+        } else if (ret >= 100 && hasSel) {
             cmm.ExecuteByID(ret - 100);
         }
         return true;

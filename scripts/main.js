@@ -20,7 +20,6 @@ function resolveMonoLiteRoot() {
     candidates.push(fb.ProfilePath + "skin\\mono_lite_HD\\");
     candidates.push(fb.FoobarPath + "mono_lite_HD\\");
     candidates.push(fb.FoobarPath + "skin\\mono_lite_HD\\");
-    candidates.push("e:\\AI\\gemini\\fubar_moon-lite\\mono_lite_HD\\");
 
     for (let i = 0; i < candidates.length; i++) {
         const p = candidates[i];
@@ -645,6 +644,21 @@ const Shell = {
     },
 
     onMouseMove(x, y, mask) {
+        // Recover cleanly if left mouse button was released outside this panel
+        if (typeof mask === "number" && (mask & MK_LBUTTON) === 0) {
+            if (BiographyView.dragScroll) BiographyView.dragScroll = false;
+            if (TracklistView.dragScroll) TracklistView.dragScroll = false;
+            if (this.dragSeek) {
+                this.dragSeek = false;
+                this._setTip("");
+                window.RepaintRect(0, this.wh - this.botH, this.ww, this.botH);
+            }
+            if (this.dragVol) {
+                this.dragVol = false;
+                this._setTip("");
+            }
+            if (this.downId) this.downId = null;
+        }
         if (BiographyView.dragScroll) {
             BiographyView.onMouseMove(x, y, mask);
             return;
@@ -857,7 +871,7 @@ const Shell = {
 
     runFallbackQuickSearch() {
         try {
-            const q = utils.InputBox(window.ID, "输入搜索词或 foobar2000 查询语法（例如艺人、专辑、歌名）：\n提示：在 JSplitter 中添加子面板「Quick Search Toolbar」即可获得嵌入式实时搜索框。", "Quick Search", "", true);
+            const q = utils.InputBox(window.ID, "输入搜索词或 foobar2000 查询语法（例如艺人、专辑、歌名）：\n提示：在 JSplitter 中添加子面板「Quick Search Toolbar」即可获得嵌入式实时搜索框。", "Quick Search", "", true /* error_on_cancel */);
             if (q && q.trim()) {
                 const term = q.trim();
                 let items = null;
@@ -1028,12 +1042,19 @@ function on_mouse_move(x, y, mask) {
 }
 
 function on_mouse_leave() {
+    Shell.downId = null;
+    let needRepaint = false;
     if (Shell.hoverId) {
         Shell.hoverId = null;
         window.SetCursor(IDC_ARROW);
         Shell._setTip("");
-        window.Repaint();
+        needRepaint = true;
     }
+    if (Shell.fallbackPlHover !== -1) {
+        Shell.fallbackPlHover = -1;
+        needRepaint = true;
+    }
+    if (needRepaint) window.Repaint();
     TracklistView.onMouseLeave();
     BiographyView.onMouseLeave();
 }
@@ -1181,6 +1202,10 @@ function on_playlist_item_ensure_visible(playlistIndex, playlistItemIndex) {
 }
 
 function on_metadb_changed(handle_list, fromhook) {
+    if (!fromhook) {
+        ArtCache.invalidateMetadbs(handle_list);
+        CoverView.invalidateArt();
+    }
     if (Shell._metadbTimer !== null) {
         clearTimeout(Shell._metadbTimer);
     }
@@ -1237,11 +1262,12 @@ function on_script_unload() {
         Shell._metadbTimer = null;
     }
     WindowGuard.stop();
+    BiographyView.dispose();
     TracklistView._stopScrollAnim();
     TracklistView._resetMarquee();
     Fonts.dispose();
     SkinImages.dispose();
-    ArtCache.clear();
+    ArtCache.dispose();
 }
 
 // Initialize Shell immediately

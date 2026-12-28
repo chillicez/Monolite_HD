@@ -15,6 +15,7 @@ const LibraryView = {
     loaded: false,
     viewMode: window.GetProperty("MonoLite.LibraryMode", 0), // 0: Artist/Album, 1: Album, 2: Genre, 3: Folder
     filterText: "",
+    filterError: "",
 
     rootNodes: [],
     flatRows: [], // { node, depth }
@@ -67,6 +68,7 @@ const LibraryView = {
     buildTree() {
         this.loaded = true;
         this.rootNodes = [];
+        this.filterError = "";
 
         let libItems = fb.GetLibraryItems();
         if (!libItems || libItems.Count === 0) {
@@ -78,9 +80,23 @@ const LibraryView = {
             try {
                 const q = this.filterText.indexOf(" HAS ") >= 0 || this.filterText.indexOf("%") >= 0
                     ? this.filterText
-                    : `%artist% HAS ${this.filterText} OR %album% HAS ${this.filterText} OR %title% HAS ${this.filterText} OR %album artist% HAS ${this.filterText}`;
+                    : `%artist% HAS "${this.filterText.replace(/"/g, "")}" OR %album% HAS "${this.filterText.replace(/"/g, "")}" OR %title% HAS "${this.filterText.replace(/"/g, "")}" OR %album artist% HAS "${this.filterText.replace(/"/g, "")}"`;
                 libItems = fb.GetQueryItems(libItems, q);
-            } catch (e) {}
+            } catch (e) {
+                const safeTerm = this.filterText.replace(/"/g, "").trim();
+                let fallbackOk = false;
+                if (safeTerm) {
+                    try {
+                        libItems = fb.GetQueryItems(libItems, `%artist% HAS "${safeTerm}" OR %album% HAS "${safeTerm}" OR %title% HAS "${safeTerm}" OR %album artist% HAS "${safeTerm}"`);
+                        fallbackOk = true;
+                    } catch (e2) {}
+                }
+                if (!fallbackOk) {
+                    this.filterError = "筛选查询语法无效";
+                    this.flatRows = [];
+                    return;
+                }
+            }
         }
 
         const count = libItems ? libItems.Count : 0;
@@ -238,21 +254,28 @@ const LibraryView = {
         }
 
         // Right filter badge
-        const filterLabel = this.filterText ? `筛选: ${this.filterText} (点击清除/修改)` : "筛选媒体库...";
+        const filterLabel = this.filterError
+            ? `筛选出错: ${this.filterText}`
+            : (this.filterText ? `筛选: ${this.filterText} (点击清除/修改)` : "筛选媒体库...");
+        const filterCol = this.filterError ? RGB(200, 50, 50) : (this.filterText ? COL.badgePlaying : COL.grpSub);
+        const filterBorder = this.filterError ? RGB(200, 50, 50) : (this.filterText ? COL.badgePlaying : COL.topBorder);
         const fw = Math.min(S(240), gr.CalcTextWidth(filterLabel, fNorm) + S(22));
         const fx = this.x + this.w - fw - S(12);
         const fy = by + Math.round((this.barH - S(22)) / 2);
         if (fx > bx + S(8)) {
             gr.FillRoundRect(fx, fy, fw, S(22), S(4), S(4), COL.white);
-            gr.DrawRoundRect(fx, fy, fw, S(22), S(4), S(4), 1, this.filterText ? COL.badgePlaying : COL.topBorder);
-            gr.GdiDrawText(filterLabel, fNorm, this.filterText ? COL.badgePlaying : COL.grpSub, fx + S(8), fy, fw - S(14), S(22), DT_LV);
+            gr.DrawRoundRect(fx, fy, fw, S(22), S(4), S(4), 1, filterBorder);
+            gr.GdiDrawText(filterLabel, fNorm, filterCol, fx + S(8), fy, fw - S(14), S(22), DT_LV);
         }
 
         // 2. Tree Rows
         const listTop = this.y + this.barH;
         const listH = this.h - this.barH;
         if (this.flatRows.length === 0) {
-            gr.GdiDrawText("媒体库为空或无匹配项（可在 File -> Preferences -> Media Library 中配置音乐目录）", fNorm, COL.grpSub, this.x + S(20), listTop, this.w - S(40), listH, DT_CV);
+            const emptyMsg = this.filterError
+                ? `${this.filterError}：「${this.filterText}」（点击右上角筛选框修改或清空）`
+                : "媒体库为空或无匹配项（可在 File -> Preferences -> Media Library 中配置音乐目录）";
+            gr.GdiDrawText(emptyMsg, fNorm, this.filterError ? RGB(190, 50, 50) : COL.grpSub, this.x + S(20), listTop, this.w - S(40), listH, DT_CV);
             return;
         }
 
@@ -336,19 +359,16 @@ const LibraryView = {
             return;
         }
 
-        // Tree row click
+        // Tree row click: select row; clicking chevron toggles folder expand (double-click sends & plays)
         const idx = Math.floor((y - (this.y + this.barH) + this.scrollY) / this.rowH);
         if (idx >= 0 && idx < this.flatRows.length) {
             this.selectedRow = idx;
             const item = this.flatRows[idx];
             const indent = this.x + S(14) + item.depth * S(20);
-            // Clicking chevron toggles expand; single click also sends selection to Library Viewer Selection
             if (item.node.children.length > 0 && x <= indent + S(24)) {
                 if (this.expandedSet.has(item.node.key)) this.expandedSet.delete(item.node.key);
                 else this.expandedSet.add(item.node.key);
                 this.flattenVisible();
-            } else {
-                this.sendNodeToPlaylist(item.node, false);
             }
             window.RepaintRect(this.x, this.y + this.barH, this.w, this.h - this.barH);
         }

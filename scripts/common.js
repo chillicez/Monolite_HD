@@ -30,6 +30,7 @@ const MF_DISABLED = 0x00000002;
 const MF_CHECKED = 0x00000008;
 const MF_SEPARATOR = 0x00000800;
 
+const MK_LBUTTON = 0x0001;
 const MK_SHIFT = 0x0004;
 const MK_CONTROL = 0x0008;
 
@@ -229,11 +230,12 @@ const Fonts = {
     }
 };
 
-// --- 4x AI-Upscaled Skin Image Manager (with DPI-exact resized cache) ---
+// --- 4x AI-Upscaled Skin Image Manager (with DPI-exact LRU resized cache) ---
 const SkinImages = {
     root: "",
     map: {},
-    resizedMap: {},
+    resizedMap: new Map(),
+    maxResized: 120,
 
     init(moonRoot) {
         this.dispose();
@@ -261,7 +263,12 @@ const SkinImages = {
         const iw = Math.max(1, Math.round(w));
         const ih = Math.max(1, Math.round(h));
         const key = `${relName}|${iw}x${ih}`;
-        if (key in this.resizedMap) return this.resizedMap[key];
+        if (this.resizedMap.has(key)) {
+            const cached = this.resizedMap.get(key);
+            this.resizedMap.delete(key);
+            this.resizedMap.set(key, cached);
+            return cached;
+        }
         const orig = this.get(relName);
         if (!orig) return null;
         let out = orig;
@@ -272,17 +279,21 @@ const SkinImages = {
         } catch (e) {
             out = orig;
         }
-        this.resizedMap[key] = out;
+        if (this.resizedMap.size >= this.maxResized) {
+            const oldestKey = this.resizedMap.keys().next().value;
+            this.resizedMap.delete(oldestKey);
+        }
+        this.resizedMap.set(key, out);
         return out;
     },
 
     clearResized() {
-        this.resizedMap = {};
+        this.resizedMap.clear();
     },
 
     dispose() {
         this.map = {};
-        this.resizedMap = {};
+        this.resizedMap.clear();
     }
 };
 
@@ -333,11 +344,12 @@ const ArtCache = {
     pending: new Set(),
     maxItems: 40,
     maxThumbs: 180,
+    disposed: false,
 
     makeKey(metadb, artId) {
         if (!metadb) return "";
-        const dir = metadb.Path.replace(/[^\\\/]+$/, "");
-        return `${artId}|${dir}`;
+        const id = metadb.Path || metadb.RawPath || "";
+        return `${artId}|${id}`;
     },
 
     get(metadb, artId = AlbumArtId.front, onLoaded = null) {
@@ -393,13 +405,18 @@ const ArtCache = {
     },
 
     _fetchAsync(key, metadb, artId, onLoaded) {
+        if (this.disposed) return;
         if (typeof utils.GetAlbumArtAsyncV2 === "function") {
             utils.GetAlbumArtAsyncV2(window.ID, metadb, artId, true, false, false).then((res) => {
+                if (this.disposed) return;
                 this.pending.delete(key);
                 this._store(key, res && res.image ? res.image : null);
-                if (onLoaded) onLoaded();
-                else window.Repaint();
+                try {
+                    if (onLoaded) onLoaded();
+                    else window.Repaint();
+                } catch (e) {}
             }).catch(() => {
+                if (this.disposed) return;
                 this.pending.delete(key);
                 this._store(key, null);
             });
@@ -409,11 +426,41 @@ const ArtCache = {
     },
 
     onLegacyCallback(metadb, artId, image) {
-        if (!metadb) return;
+        if (this.disposed || !metadb) return;
         const key = this.makeKey(metadb, artId);
         this.pending.delete(key);
         this._store(key, image || null);
-        window.Repaint();
+        try { window.Repaint(); } catch (e) {}
+    },
+
+    invalidateMetadbs(handleList) {
+        if (!handleList || !handleList.Count) {
+            this.clear();
+            return;
+        }
+        if (handleList.Count > 100) {
+            this.clear();
+            return;
+        }
+        const ids = new Set();
+        for (let i = 0; i < handleList.Count; i++) {
+            const m = handleList[i];
+            if (!m) continue;
+            const id = m.Path || m.RawPath || "";
+            if (id) ids.add(id);
+        }
+        if (ids.size === 0) return;
+        for (const key of Array.from(this.entries.keys())) {
+            const sep = key.indexOf("|");
+            const id = sep >= 0 ? key.slice(sep + 1) : "";
+            if (ids.has(id)) this.entries.delete(key);
+        }
+        for (const tKey of Array.from(this.thumbs.keys())) {
+            const sep = tKey.indexOf("|");
+            const at = tKey.lastIndexOf("@");
+            const id = (sep >= 0 && at > sep) ? tKey.slice(sep + 1, at) : "";
+            if (ids.has(id)) this.thumbs.delete(tKey);
+        }
     },
 
     clearThumbs() {
@@ -424,5 +471,10 @@ const ArtCache = {
         this.entries.clear();
         this.thumbs.clear();
         this.pending.clear();
+    },
+
+    dispose() {
+        this.disposed = true;
+        this.clear();
     }
 };

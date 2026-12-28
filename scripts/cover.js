@@ -52,6 +52,13 @@ const CoverView = {
         };
     },
 
+    invalidateArt() {
+        if (this._layers) {
+            this._layers.artKey = "";
+            this._layers.art = null;
+        }
+    },
+
     cycleArtType() {
         const order = [AlbumArtId.front, AlbumArtId.back, AlbumArtId.disc, AlbumArtId.artist];
         const idx = order.indexOf(this.artId);
