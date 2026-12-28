@@ -872,15 +872,15 @@ const TracklistView = {
         }
 
         const selItems = plman.GetPlaylistSelectedItems(plIdx);
+        if (!selItems || selItems.Count === 0) return false;
+
         const menu = window.CreatePopupMenu();
         const cmm = fb.CreateContextMenuManager();
 
-        if (selItems && selItems.Count > 0) {
-            menu.AppendMenuItem(MF_STRING, 2, "Remove from Playlist");
-            menu.AppendMenuSeparator();
-            cmm.InitContext(selItems);
-            cmm.BuildMenu(menu, 100, -1);
-        }
+        menu.AppendMenuItem(MF_STRING, 2, "Remove from Playlist");
+        menu.AppendMenuSeparator();
+        cmm.InitContext(selItems);
+        cmm.BuildMenu(menu, 100, -1);
 
         const ret = menu.TrackPopupMenu(x, y);
         if (ret === 2) {

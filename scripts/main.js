@@ -908,12 +908,12 @@ const Shell = {
         // Append the original foobar2000 menu bar roots (File / Edit / View / Playback / Library / Help)
         // as submenus so they remain reachable while the native menu bar is hidden by the borderless shell.
         const roots = [
-            ["file", "File", 1000, 200],
-            ["edit", "Edit", 1200, 200],
-            ["view", "View", 1400, 200],
-            ["playback", "Playback", 1600, 300],
-            ["library", "Library", 1900, 300],
-            ["help", "Help", 2200, 100]
+            ["file", "File", 1000, 1000],
+            ["edit", "Edit", 2000, 1000],
+            ["view", "View", 3000, 1000],
+            ["playback", "Playback", 4000, 1000],
+            ["library", "Library", 5000, 1000],
+            ["help", "Help", 6000, 1000]
         ];
         const out = [];
         for (let i = 0; i < roots.length; i++) {
@@ -944,7 +944,7 @@ const Shell = {
         subZoom.AppendTo(menu, MF_STRING, "4K UI Scaling");
         menu.AppendMenuSeparator();
         menu.AppendMenuItem(MF_STRING, 93, "Restore Native Title Bar && Resizing");
-        menu.AppendMenuItem(MF_STRING, 94, "Toggle Native Menu Bar / Toolbars");
+        menu.AppendMenuItem(MF_STRING, 94, "Toggle Columns UI Toolbars");
         menu.AppendMenuItem(MF_STRING, 95, "Window Diagnostics");
         menu.AppendMenuSeparator();
         menu.AppendMenuItem(MF_STRING, 91, "Re-sync JSplitter Child Panels");
@@ -958,7 +958,10 @@ const Shell = {
             Fonts.init();
             SkinImages.clearResized();
             TracklistView.onDpiChanged();
+            BiographyView.onDpiChanged();
+            WindowGuard.apply();
             this.layout();
+            if (this.activeTab === "cover") CoverView.prepare();
             window.Repaint();
         } else if (ret === 91) {
             this.layout();
@@ -966,8 +969,9 @@ const Shell = {
         } else if (ret === 92) {
             window.ShowConfigure();
         } else if (ret === 93) {
-            WindowGuard.forceRestore();
-            fb.ShowPopupMessage(WindowGuard.describe(), "MonoLite HD - Window");
+            if (!WindowGuard.forceRestore()) {
+                fb.ShowPopupMessage(WindowGuard.describe(), "MonoLite HD - Window");
+            }
         } else if (ret === 94) {
             fb.RunMainMenuCommand("View/Show toolbars");
         } else if (ret === 95) {

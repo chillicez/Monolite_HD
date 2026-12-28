@@ -101,6 +101,11 @@ const BiographyView = {
         }
     },
 
+    onDpiChanged() {
+        this.scrollW = S(10);
+        this.lastWrapW = 0;
+    },
+
     // Called from main.js when Biography tab is hidden, avoiding background network I/O
     setPendingTrack(metadb) {
         this._pendingTrack = metadb || null;

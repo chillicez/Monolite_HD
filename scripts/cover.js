@@ -123,7 +123,7 @@ const CoverView = {
 
         const g = this._geometry();
         this._geo = g;
-        const geoKey = `${this.x},${this.y},${this.w},${this.h}`;
+        const geoKey = `${this.x},${this.y},${this.w},${this.h}|${DPI.scale}`;
         if (this._geoKey !== geoKey || !this._layers) {
             this._geoKey = geoKey;
             this._layers = {
