@@ -3,12 +3,11 @@
 // ============================================================================
 // MonoLite HD (4K x64) - Built-in Artist Biography & Photo View
 // 1. Reads existing local WilB / Georgia-ReBORN Biography cache (read-only!)
-// 2. Fetches detailed artist biography & high-res portraits from Wikipedia
-//    (full plain-text article, ZH/JA/EN) + MusicBrainz structured metadata,
-//    or Last.fm (bio + stats + tags + similar artists), via JSplitter's native
-//    async http.RequestAsync with compliant User-Agent.
-// 3. Source is configurable (right-click menu or panel property
-//    "MonoLite.BioSource"): auto | zh | ja | en | lastfm | local
+// 2. Fetches concise artist biography & portrait from Wikipedia (ZH/JA/EN) +
+//    MusicBrainz structured metadata (via MBID/Wikidata P434 with 503 retry),
+//    or Last.fm (bio + stats + tags + similar artists), using compliant UA.
+// 3. Full scrollbar drag/click, PageUp/PageDown/Home/End keyboard navigation,
+//    and top-of-article artist portrait display.
 // ============================================================================
 
 const BiographyView = {
@@ -32,9 +31,14 @@ const BiographyView = {
     wrappedLines: [],   // { text, isHeading }
     lastWrapW: 0,
     scrollY: 0,
-    totalTextH: 0,
+    totalContentH: 0,
+    _bodyTop: 0,
     _bodyH: 200,
     scrollW: 10,
+    dragScroll: false,
+    dragScrollStartY: 0,
+    dragScrollInitY: 0,
+    scrollHover: false,
 
     // --- Biography source configuration -----------------------------------
     SOURCE_PROP: "MonoLite.BioSource",
@@ -44,7 +48,7 @@ const BiographyView = {
     // Public Last.fm API key (from the open-source foo_enhanced_playcount component).
     // Can be overridden per panel via the right-click menu ("Set Last.fm API Key...").
     DEFAULT_LASTFM_KEY: "a1685abe5265b93cf2be4a70d181bf6b",
-    MAX_BIO_CHARS: 12000,
+    MAX_BIO_CHARS: 5000,
     SOURCES: [
         { id: "auto", label: "Auto (ZH \u2192 JA \u2192 EN Wikipedia)" },
         { id: "zh", label: "Wikipedia (ZH)" },
@@ -55,11 +59,12 @@ const BiographyView = {
     ],
     _loadToken: 0,
 
-    // Trailing non-biographical Wikipedia sections to omit
-    _STOP_SECTIONS_RE: /^(references|external links|see also|notes|further reading|bibliography|footnotes|sources|citations|gallery|discography|filmography|videography|tours|concert tours|awards and nominations|参考文献|参考资料|參考資料|外部链接|外部連結|参见|參見|注释|註釋|注釈|脚注|腳註|関連項目|外部リンク|出典|ギャラリー|ディスコグラフィ|ディスコグラフィー|作品一覧)$/i,
+    // Overly detailed, table-heavy (members), or trailing non-bio Wikipedia sections to skip
+    _SKIP_SECTIONS_RE: /^(history|career|biography|background|early life|timeline|chronology|members|band members|current members|former members|past members|lineup|personnel|discography|filmography|videography|works|tours|concert tours|awards|awards and nominations|references|external links|see also|notes|further reading|bibliography|footnotes|sources|citations|gallery|略歴|略历|来歴|経歴|沿革|歴史|历史|歷史|演艺经历|演藝經歷|发展历程|發展歷程|生平|经历|經歷|组合历史|团体历史|成员|成員|现成员|前成员|メンバー|現メンバー|旧メンバー|元メンバー|現在のメンバー|過去のメンバー|作品|主要作品|音乐作品|音樂作品|专辑|專輯|单曲|單曲|唱片|获奖|獲獎|奖项|獎項|荣誉|榮譽|演出|出演|演唱会|演唱會|参考文献|参考资料|參考資料|外部链接|外部連結|参见|參見|注释|註釋|注釈|脚注|腳註|関連項目|外部リンク|出典|ギャラリー|ディスコグラフィ|ディスコグラフィー|作品一覧|受賞|ライブ|公演|コンサート|ツアー|タイアップ)$/i,
 
     tfArtist: fb.TitleFormat("$if2($meta(artist,0),$if2(%album artist%,%artist%))"),
     tfAlbum: fb.TitleFormat("[%album%][ (%date%)]"),
+    tfMbid: fb.TitleFormat("$trim($if3(%musicbrainz_artistid%,%musicbrainz artist id%,))"),
 
     init(moonRoot) {
         this.moonRoot = moonRoot;
@@ -216,7 +221,7 @@ const BiographyView = {
         }
 
         // 3. Async online fetch according to the selected source
-        this.bioText = `Fetching detailed biography for "${artist}"...`;
+        this.bioText = `Fetching biography for "${artist}"...`;
         this.bioSource = "Online";
         this.loading = true;
         this._setParagraphs(this.bioText);
@@ -263,8 +268,6 @@ const BiographyView = {
         const firstChar = safe.charAt(0).toLowerCase();
         const wilbBase = fb.ProfilePath + "cache\\biography\\biography-cache\\";
 
-        // A. "auto" / "local": check own per-language caches first (fixes auto-mode cache miss),
-        //    then flat own cache, then read-only WilB caches.
         if (src === "auto" || src === "local") {
             const perLang = [
                 { dir: "wikipedia_zh", label: "Wikipedia (ZH)" },
@@ -294,13 +297,11 @@ const BiographyView = {
             return null;
         }
 
-        // B. Explicit Wikipedia language: own per-language cache only
         if (src === "zh" || src === "ja" || src === "en") {
             const dir = `${this.localCacheDir}wikipedia_${src}\\`;
             return this._readOwnCache(dir, safe, `Wikipedia (${src.toUpperCase()})`);
         }
 
-        // C. Last.fm: own cache -> read-only WilB lastfm cache
         if (src === "lastfm") {
             const own = this._readOwnCache(`${this.localCacheDir}lastfm\\`, safe, "Last.fm (Local Cache)");
             if (own) return own;
@@ -358,7 +359,8 @@ const BiographyView = {
         return s;
     },
 
-    // Format full Wikipedia plain-text extract (exsectionformat=wiki), dropping trailing ref sections
+    // Format concise Wikipedia plain-text extract:
+    // keeps intro + concise overview/style sections, skips History/Members/Discography/Refs
     _formatWikiExtract(raw) {
         if (!raw) return "";
         const lines = raw.replace(/\r\n/g, "\n").split("\n");
@@ -375,16 +377,15 @@ const BiographyView = {
             if (m) {
                 const level = m[1].length;
                 const heading = m[2].trim();
-                if (this._STOP_SECTIONS_RE.test(heading)) {
+                if (skipSection && level <= skipLevel) {
+                    skipSection = false;
+                }
+                if (this._SKIP_SECTIONS_RE.test(heading)) {
                     skipSection = true;
                     skipLevel = level;
                     continue;
                 }
-                if (skipSection && level <= skipLevel) {
-                    skipSection = false;
-                }
                 if (!skipSection) {
-                    // Only include top-level (==) and sub-level (===) headings cleanly
                     out.push("## " + heading);
                     totalLen += heading.length + 4;
                 }
@@ -392,6 +393,7 @@ const BiographyView = {
             }
 
             if (skipSection) continue;
+            // Drop orphan heading if next content would exceed budget
             if (totalLen + ln.length > this.MAX_BIO_CHARS) {
                 if (out.length > 0) break;
             }
@@ -399,11 +401,20 @@ const BiographyView = {
             totalLen += ln.length + 2;
         }
 
-        // Remove trailing empty section headings (headings with no body text after them)
-        while (out.length > 0 && out[out.length - 1].startsWith("## ")) {
-            out.pop();
+        // Remove any empty section headings (heading followed immediately by another heading or EOF)
+        const cleaned = [];
+        for (let i = 0; i < out.length; i++) {
+            if (out[i].startsWith("## ")) {
+                const next = out[i + 1];
+                if (!next || next.startsWith("## ")) continue;
+            }
+            cleaned.push(out[i]);
         }
-        return out.join("\n\n").trim();
+        return cleaned.join("\n\n").trim();
+    },
+
+    _delay(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
     },
 
     // Returns { ok, status, data } - never throws
@@ -446,7 +457,6 @@ const BiographyView = {
         if (!imgUrl || typeof http === "undefined" || typeof http.DownloadAsync !== "function") return null;
         const dest = `${dir}${this._sanitizeFilename(artist)}.jpg`;
         try {
-            // Pass compliant User-Agent header (Wikimedia requires it to avoid 403)
             let task = null;
             try {
                 task = http.DownloadAsync(imgUrl, dest, {
@@ -482,61 +492,130 @@ const BiographyView = {
         if (src === "lastfm") return this._fetchLastFm(artist, token);
     },
 
-    // --- MusicBrainz structured artist metadata (free API, no key needed) ---
-    async _fetchMusicBrainzMeta(artist, token) {
+    // --- MusicBrainz structured artist metadata (MBID lookup + 503 retry) ---
+    async _resolveMbidFromWikidata(qid, artist, token) {
+        if (!qid) return "";
         try {
-            const q = encodeURIComponent(`artist:"${artist}"`);
-            const url = `https://musicbrainz.org/ws/2/artist/?query=${q}&limit=3&fmt=json`;
+            const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(qid)}&props=claims&format=json`;
             const r = await this._httpRequest(url);
-            if (this._isStale(artist, token) || !r.ok || !r.data || !r.data.artists || !r.data.artists.length) {
-                return "";
-            }
-            const low = artist.toLowerCase();
-            let hit = null;
-            for (let i = 0; i < r.data.artists.length; i++) {
-                const a = r.data.artists[i];
-                if ((a.name || "").toLowerCase() === low || (a["sort-name"] || "").toLowerCase() === low) {
-                    hit = a;
-                    break;
-                }
-            }
-            if (!hit && (r.data.artists[0].score || 0) >= 95) {
-                hit = r.data.artists[0];
-            }
-            if (!hit) return "";
-
-            const parts = [];
-            if (hit.type) parts.push(`Type: ${hit.type}`);
-            const origin = (hit["begin-area"] && hit["begin-area"].name) || (hit.area && hit.area.name) || hit.country || "";
-            if (origin) parts.push(`Origin: ${origin}`);
-            if (hit["life-span"] && hit["life-span"].begin) {
-                const b = hit["life-span"].begin;
-                const e = hit["life-span"].end || (hit["life-span"].ended ? "?" : "present");
-                parts.push(`Active: ${b} \u2013 ${e}`);
-            }
-
-            let tagsLine = "";
-            if (hit.tags && hit.tags.length) {
-                const sorted = hit.tags.slice().sort((a, b) => (b.count || 0) - (a.count || 0));
-                const topTags = [];
-                for (let i = 0; i < Math.min(6, sorted.length); i++) {
-                    if (sorted[i].name) topTags.push(sorted[i].name);
-                }
-                if (topTags.length) tagsLine = `Genres: ${topTags.join(", ")}`;
-            }
-
-            const lines = [];
-            if (parts.length) lines.push(parts.join("  \u00B7  "));
-            if (tagsLine) lines.push(tagsLine);
-            return lines.join("\n");
+            if (this._isStale(artist, token) || !r.ok || !r.data || !r.data.entities) return "";
+            const ent = r.data.entities[qid];
+            const p434 = ent && ent.claims && ent.claims.P434 && ent.claims.P434[0];
+            const val = p434 && p434.mainsnak && p434.mainsnak.datavalue && p434.mainsnak.datavalue.value;
+            return typeof val === "string" && val.length === 36 ? val : "";
         } catch (e) {
             return "";
         }
     },
 
-    // --- Wikipedia (full plain-text article + disambiguation-aware search) --
+    _formatMusicBrainzArtist(hit) {
+        if (!hit) return "";
+        const parts = [];
+        if (hit.type) parts.push(`Type: ${hit.type}`);
+        const origin = (hit["begin-area"] && hit["begin-area"].name) || (hit.area && hit.area.name) || hit.country || "";
+        if (origin) parts.push(`Origin: ${origin}`);
+        if (hit["life-span"] && hit["life-span"].begin) {
+            const b = hit["life-span"].begin;
+            const e = hit["life-span"].end || (hit["life-span"].ended ? "?" : "present");
+            parts.push(`Active: ${b} \u2013 ${e}`);
+        }
+
+        // Combine official genres + community tags sorted by vote count
+        const combined = [];
+        const seen = {};
+        const addList = (arr) => {
+            if (!arr || !arr.length) return;
+            for (let i = 0; i < arr.length; i++) {
+                const nm = arr[i] && arr[i].name;
+                if (!nm) continue;
+                const key = nm.toLowerCase();
+                if (!seen[key]) {
+                    seen[key] = true;
+                    combined.push({ name: nm, count: arr[i].count || 0 });
+                }
+            }
+        };
+        addList(hit.genres);
+        addList(hit.tags);
+        combined.sort((a, b) => b.count - a.count);
+
+        const lines = [];
+        if (parts.length) lines.push(parts.join("  \u00B7  "));
+        if (combined.length) {
+            const topTags = combined.slice(0, 6).map((t) => t.name);
+            lines.push(`Genres: ${topTags.join(", ")}`);
+        }
+        return lines.join("\n");
+    },
+
+    async _fetchMusicBrainzMeta(artist, token, wikidataQid = "", shortDesc = "") {
+        try {
+            // 1) Try direct MBID lookup first (bypasses MusicBrainz search-shed 503s)
+            let mbid = "";
+            if (this.metadb) {
+                try {
+                    const tagMbid = (this.tfMbid.EvalWithMetadb(this.metadb) || "").trim();
+                    if (tagMbid.length === 36) mbid = tagMbid;
+                } catch (e) {}
+            }
+            if (!mbid && wikidataQid) {
+                mbid = await this._resolveMbidFromWikidata(wikidataQid, artist, token);
+                if (this._isStale(artist, token)) return "";
+            }
+
+            if (mbid) {
+                const lookupUrl = `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(mbid)}?inc=tags+genres&fmt=json`;
+                let r = await this._httpRequest(lookupUrl);
+                if (r.status === 503 && !this._isStale(artist, token)) {
+                    await this._delay(1200);
+                    if (this._isStale(artist, token)) return "";
+                    r = await this._httpRequest(lookupUrl);
+                }
+                if (r.ok && r.data && r.data.id) {
+                    const formatted = this._formatMusicBrainzArtist(r.data);
+                    if (formatted) return formatted;
+                }
+            }
+
+            // 2) Fallback: MusicBrainz search (matches both primary name & aliases, with 503 retry)
+            const q = encodeURIComponent(`artist:"${artist}" OR alias:"${artist}"`);
+            const searchUrl = `https://musicbrainz.org/ws/2/artist/?query=${q}&limit=3&fmt=json`;
+            let sr = await this._httpRequest(searchUrl);
+            if (sr.status === 503 && !this._isStale(artist, token)) {
+                await this._delay(1200);
+                if (this._isStale(artist, token)) return "";
+                sr = await this._httpRequest(searchUrl);
+            }
+            if (!this._isStale(artist, token) && sr.ok && sr.data && sr.data.artists && sr.data.artists.length) {
+                const low = artist.toLowerCase();
+                let hit = null;
+                for (let i = 0; i < sr.data.artists.length; i++) {
+                    const a = sr.data.artists[i];
+                    if ((a.name || "").toLowerCase() === low || (a["sort-name"] || "").toLowerCase() === low) {
+                        hit = a;
+                        break;
+                    }
+                    if (a.aliases && a.aliases.some((al) => (al.name || "").toLowerCase() === low)) {
+                        hit = a;
+                        break;
+                    }
+                }
+                if (!hit && (sr.data.artists[0].score || 0) >= 90) {
+                    hit = sr.data.artists[0];
+                }
+                if (hit) {
+                    const formatted = this._formatMusicBrainzArtist(hit);
+                    if (formatted) return formatted;
+                }
+            }
+        } catch (e) {}
+
+        // 3) Graceful fallback: Wikipedia short description if MusicBrainz was busy/unavailable
+        return shortDesc ? shortDesc.trim() : "";
+    },
+
+    // --- Wikipedia (concise article + portrait + Wikidata QID) -------------
     async _resolveWikiTitle(artist, lang, token) {
-        // 1) Check exact title first (including disambiguation detection)
         try {
             const checkUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&prop=pageprops&ppprop=disambiguation&redirects=1&titles=${encodeURIComponent(artist)}`;
             const cr = await this._httpRequest(checkUrl);
@@ -553,7 +632,6 @@ const BiographyView = {
             }
         } catch (e) {}
 
-        // 2) Music-biased search fallback (resolves localized titles & disambiguation pages)
         const hints = {
             zh: ["音乐", "歌手", "乐队"],
             ja: ["音楽", "歌手", "バンド"],
@@ -582,13 +660,13 @@ const BiographyView = {
         return null;
     },
 
-    async _fetchWikipediaLang(artist, lang, token, mbMeta) {
+    async _fetchWikipediaLang(artist, lang, token) {
         const title = await this._resolveWikiTitle(artist, lang, token);
         if (!title || this._isStale(artist, token)) return null;
 
         try {
-            // Fetch FULL plain-text article (no exintro=1) + high-res portrait
-            const u = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&prop=extracts|pageimages&explaintext=1&exsectionformat=wiki&redirects=1&piprop=original|thumbnail&pithumbsize=1000&titles=${encodeURIComponent(title)}`;
+            // Fetch plain-text article + raster thumbnail (pithumbsize=800) + wikibase_item QID
+            const u = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&prop=extracts|pageimages|pageprops&explaintext=1&exsectionformat=wiki&redirects=1&piprop=thumbnail&pithumbsize=800&titles=${encodeURIComponent(title)}`;
             const r = await this._httpRequest(u);
             if (this._isStale(artist, token)) return null;
             const pages = r.ok && r.data && r.data.query && r.data.query.pages;
@@ -600,12 +678,18 @@ const BiographyView = {
                 if (pg && !pg.missing && pg.extract && pg.extract.length > 30) {
                     let text = this._formatWikiExtract(pg.extract);
                     if (!text || text.length < 30) continue;
+
+                    const qid = (pg.pageprops && pg.pageprops.wikibase_item) || "";
+                    const shortDesc = (pg.pageprops && pg.pageprops["wikibase-shortdesc"]) || "";
+                    const mbMeta = await this._fetchMusicBrainzMeta(artist, token, qid, shortDesc);
+                    if (this._isStale(artist, token)) return null;
+
                     if (mbMeta) {
                         text = `${mbMeta}\n\n${text}`;
                     }
                     const dir = `${this.localCacheDir}wikipedia_${lang}\\`;
                     this._writeCacheText(dir, this._sanitizeFilename(artist), text);
-                    const imgUrl = (pg.original && pg.original.source) || (pg.thumbnail && pg.thumbnail.source) || "";
+                    const imgUrl = (pg.thumbnail && pg.thumbnail.source) || "";
                     const img = await this._downloadArtistImage(imgUrl, dir, artist, token);
                     return { text: text, image: img };
                 }
@@ -615,12 +699,9 @@ const BiographyView = {
     },
 
     async _fetchWikipediaLangFlow(artist, lang, token) {
-        let mbMeta = "";
         let res = null;
         try {
-            mbMeta = await this._fetchMusicBrainzMeta(artist, token);
-            if (this._isStale(artist, token)) return;
-            res = await this._fetchWikipediaLang(artist, lang, token, mbMeta);
+            res = await this._fetchWikipediaLang(artist, lang, token);
         } catch (e) {}
         if (this._isStale(artist, token)) return;
         const label = `Wikipedia (${lang.toUpperCase()})`;
@@ -636,18 +717,12 @@ const BiographyView = {
     },
 
     async _fetchWikipediaChain(artist, langs, token) {
-        let mbMeta = "";
-        try {
-            mbMeta = await this._fetchMusicBrainzMeta(artist, token);
-        } catch (e) {}
-        if (this._isStale(artist, token)) return;
-
         for (let i = 0; i < langs.length; i++) {
             if (this._isStale(artist, token)) return;
             const lang = langs[i];
             let res = null;
             try {
-                res = await this._fetchWikipediaLang(artist, lang, token, mbMeta);
+                res = await this._fetchWikipediaLang(artist, lang, token);
             } catch (e) {}
             if (this._isStale(artist, token)) return;
             if (res && res.text) {
@@ -657,7 +732,8 @@ const BiographyView = {
         }
 
         if (!this._isStale(artist, token)) {
-            if (mbMeta) {
+            const mbMeta = await this._fetchMusicBrainzMeta(artist, token);
+            if (!this._isStale(artist, token) && mbMeta) {
                 this._applyResult(mbMeta, "MusicBrainz", null);
                 return;
             }
@@ -777,7 +853,6 @@ const BiographyView = {
             const isHeading = paraObj.isHeading;
             const font = isHeading ? fHeading : fBody;
             let line = "";
-            // Tokenize preserving CJK character-level wrapping & Latin word boundaries
             const tokens = para.match(/[\u4e00-\u9fff\u3040-\u30ff\uff00-\uffef]|[^\s\u4e00-\u9fff\u3040-\u30ff\uff00-\uffef]+|\s+/g) || [para];
             for (let t = 0; t < tokens.length; t++) {
                 const tok = tokens[t];
@@ -791,9 +866,36 @@ const BiographyView = {
             }
             if (line.trim()) this.wrappedLines.push({ text: line.trimEnd(), isHeading: isHeading });
             if (p < this.paragraphs.length - 1) {
-                this.wrappedLines.push({ text: "", isHeading: false }); // Paragraph spacing blank line
+                this.wrappedLines.push({ text: "", isHeading: false });
             }
         }
+    },
+
+    // Draw an image clipped vertically within [clipTop, clipBot] so it scrolls cleanly under the header
+    _drawVertClippedImg(gr, img, dx, dy, dw, dh, clipTop, clipBot) {
+        if (!img || dw <= 0 || dh <= 0) return;
+        const visTop = Math.max(dy, clipTop);
+        const visBot = Math.min(dy + dh, clipBot);
+        if (visBot <= visTop) return;
+        const sy = Math.round(((visTop - dy) / dh) * img.Height);
+        const sh = Math.max(1, Math.round(((visBot - visTop) / dh) * img.Height));
+        gr.DrawImage(img, Math.round(dx), Math.round(visTop), Math.round(dw), Math.round(visBot - visTop), 0, sy, img.Width, Math.min(sh, img.Height - sy), 0, 255);
+    },
+
+    _getScrollbarGeom() {
+        const bodyTop = this._bodyTop;
+        const bodyH = Math.max(S(40), this._bodyH);
+        const maxScroll = Math.max(0, this.totalContentH - bodyH);
+        const sbX = this.x + this.w - this.scrollW - S(4);
+        const thumbH = Math.max(S(28), Math.round((bodyH / Math.max(1, this.totalContentH)) * bodyH));
+        const thumbY = bodyTop + Math.round((this.scrollY / Math.max(1, maxScroll)) * (bodyH - thumbH));
+        return { sbX, bodyTop, bodyH, thumbY, thumbH, maxScroll };
+    },
+
+    _clampScroll() {
+        const maxS = Math.max(0, this.totalContentH - this._bodyH);
+        if (this.scrollY > maxS) this.scrollY = maxS;
+        if (this.scrollY < 0) this.scrollY = 0;
     },
 
     paint(gr) {
@@ -808,7 +910,7 @@ const BiographyView = {
         const wideMode = this.w >= S(680);
         const cardW = wideMode ? Math.min(S(280), Math.round(this.w * 0.32)) : 0;
 
-        // 1. Left Artist Portrait / Album Art Card (in wide 4K layout)
+        // 1. Left Album Card (in wide 4K layout)
         if (wideMode) {
             const imgBoxSize = cardW;
             const imgX = this.x + pad;
@@ -817,7 +919,7 @@ const BiographyView = {
             gr.FillSolidRect(imgX + S1(2), imgY + S1(2), imgBoxSize, imgBoxSize, RGBA(0, 0, 0, 32));
             gr.FillSolidRect(imgX, imgY, imgBoxSize, imgBoxSize, COL.white);
 
-            const dispImg = this.artistImg || (this.metadb ? (ArtCache.get(this.metadb, AlbumArtId.artist) || ArtCache.get(this.metadb, AlbumArtId.front)) : null);
+            const dispImg = (this.metadb ? (ArtCache.get(this.metadb, AlbumArtId.front) || ArtCache.get(this.metadb, AlbumArtId.artist)) : null) || this.artistImg;
             if (dispImg) {
                 drawImgContain(gr, dispImg, imgX + S(6), imgY + S(6), imgBoxSize - S(12), imgBoxSize - S(12), 255);
             } else {
@@ -834,6 +936,7 @@ const BiographyView = {
         // 2. Right Scrollable Biography Article Column
         const textX = wideMode ? (this.x + pad * 2 + cardW) : (this.x + pad);
         const textW = Math.max(S(100), this.x + this.w - textX - pad);
+        const contentW = Math.max(S(80), textW - this.scrollW - S(8));
 
         // Header: Artist Name + Source Pill
         const fHeader = Fonts.get(22, 1);
@@ -857,22 +960,51 @@ const BiographyView = {
         const divY = headerY + S(42);
         gr.FillSolidRect(textX, divY, textW, S1(1), COL.topBorder);
 
-        // Body wrapped lines
         const bodyTop = divY + S(14);
-        const bodyH = Math.max(S(40), this.y + this.h - bodyTop - S(16));
+        const bodyBot = this.y + this.h - S(12);
+        const bodyH = Math.max(S(40), bodyBot - bodyTop);
+        this._bodyTop = bodyTop;
         this._bodyH = bodyH;
         const lineH = S(23);
 
-        this._wrapParagraphs(gr, fBody, fSection, textW - this.scrollW - S(8));
-        this.totalTextH = this.wrappedLines.length * lineH;
-        const maxScroll = Math.max(0, this.totalTextH - bodyH);
-        if (this.scrollY > maxScroll) this.scrollY = maxScroll;
-        if (this.scrollY < 0) this.scrollY = 0;
+        // Top Artist Portrait inside scrollable article (when fetched from Wikipedia / Last.fm / cache)
+        let imgBlockH = 0;
+        let imgLayout = null;
+        if (this.artistImg && this.artistImg.Width > 0 && this.artistImg.Height > 0) {
+            const maxImgW = Math.min(contentW - S(12), S(440));
+            const maxImgH = S(220);
+            const ratio = Math.min(maxImgW / this.artistImg.Width, maxImgH / this.artistImg.Height, 1.0);
+            const dw = Math.max(S(60), Math.round(this.artistImg.Width * ratio));
+            const dh = Math.max(S(60), Math.round(this.artistImg.Height * ratio));
+            const dx = Math.round(textX + (contentW - dw) / 2);
+            imgLayout = { dx, dw, dh };
+            imgBlockH = dh + S(22);
+        }
 
-        const firstLine = Math.max(0, Math.floor(this.scrollY / lineH));
+        this._wrapParagraphs(gr, fBody, fSection, contentW);
+        this.totalContentH = imgBlockH + this.wrappedLines.length * lineH;
+        this._clampScroll();
+
+        // Draw top artist image (vertically clipped to [bodyTop, bodyBot])
+        if (imgLayout) {
+            const imgY = bodyTop - Math.round(this.scrollY);
+            const framePad = S(4);
+            const fTop = Math.max(bodyTop, imgY - framePad);
+            const fBot = Math.min(bodyBot, imgY + imgLayout.dh + framePad);
+            if (fBot > fTop) {
+                gr.FillSolidRect(imgLayout.dx - framePad, fTop, imgLayout.dw + framePad * 2, fBot - fTop, COL.white);
+                this._drawVertClippedImg(gr, this.artistImg, imgLayout.dx, imgY, imgLayout.dw, imgLayout.dh, bodyTop, bodyBot);
+                gr.DrawRect(imgLayout.dx - framePad, fTop, imgLayout.dw + framePad * 2 - 1, fBot - fTop - 1, 1, COL.topBorder);
+            }
+        }
+
+        // Draw wrapped body lines
+        const textStartY = bodyTop + imgBlockH;
+        const relScroll = Math.max(0, this.scrollY - imgBlockH);
+        const firstLine = Math.max(0, Math.floor(relScroll / lineH));
         for (let i = firstLine; i < this.wrappedLines.length; i++) {
-            const ly = bodyTop + i * lineH - this.scrollY;
-            if (ly + lineH > this.y + this.h - S(8)) break;
+            const ly = textStartY + i * lineH - this.scrollY;
+            if (ly + lineH > bodyBot + S(4)) break;
             if (ly < bodyTop - S(4)) continue;
             const entry = this.wrappedLines[i];
             if (entry && entry.text) {
@@ -882,31 +1014,102 @@ const BiographyView = {
                     entry.isHeading ? COL.grpTitle : COL.rowText,
                     textX,
                     ly,
-                    textW - this.scrollW - S(6),
+                    contentW,
                     lineH,
                     DT_LV
                 );
             }
         }
 
-        // Clean right-edge scrollbar when article overflows
-        if (this.totalTextH > bodyH) {
-            const sbX = this.x + this.w - this.scrollW - S(4);
-            const thumbH = Math.max(S(28), Math.round((bodyH / this.totalTextH) * bodyH));
-            const thumbY = bodyTop + Math.round((this.scrollY / Math.max(1, maxScroll)) * (bodyH - thumbH));
+        // Interactive right-edge scrollbar when content overflows
+        if (this.totalContentH > bodyH) {
+            const sb = this._getScrollbarGeom();
+            const col = (this.dragScroll || this.scrollHover) ? COL.scrollThumbHover : COL.scrollThumb;
             const sbPad = S1(2);
             const tw = Math.max(2, this.scrollW - sbPad * 2);
-            const th = Math.max(6, thumbH - sbPad * 2);
+            const th = Math.max(6, sb.thumbH - sbPad * 2);
             const rx = Math.max(1, Math.min(S(3), Math.floor(tw / 2)));
             const ry = Math.max(1, Math.min(S(3), Math.floor(th / 2)));
-            gr.FillSolidRect(sbX, bodyTop, this.scrollW, bodyH, COL.scrollTrack);
-            gr.FillRoundRect(sbX + sbPad, thumbY + sbPad, tw, th, rx, ry, COL.scrollThumb);
+            gr.FillSolidRect(sb.sbX, sb.bodyTop, this.scrollW, sb.bodyH, RGB(236, 236, 238));
+            gr.FillRoundRect(sb.sbX + sbPad, sb.thumbY + sbPad, tw, th, rx, ry, col);
         }
     },
 
-    onMouseMove() {},
-    onMouseLDown() {},
-    onMouseLUp() {},
+    onMouseMove(x, y) {
+        if (this.dragScroll) {
+            const sb = this._getScrollbarGeom();
+            const avail = Math.max(1, sb.bodyH - sb.thumbH);
+            const dy = y - this.dragScrollStartY;
+            this.scrollY = this.dragScrollInitY + (dy / avail) * sb.maxScroll;
+            this._clampScroll();
+            window.RepaintRect(this.x, this.y, this.w, this.h);
+            return;
+        }
+        const needScroll = this.totalContentH > this._bodyH;
+        const sb = this._getScrollbarGeom();
+        const over = needScroll && x >= sb.sbX - S(4) && x <= sb.sbX + this.scrollW + S(4) && y >= sb.bodyTop && y <= sb.bodyTop + sb.bodyH;
+        if (over !== this.scrollHover) {
+            this.scrollHover = over;
+            window.RepaintRect(sb.sbX - S(2), sb.bodyTop, this.scrollW + S(4), sb.bodyH);
+        }
+    },
+
+    onMouseLeave() {
+        if (this.scrollHover) {
+            this.scrollHover = false;
+            const sb = this._getScrollbarGeom();
+            window.RepaintRect(sb.sbX - S(2), sb.bodyTop, this.scrollW + S(4), sb.bodyH);
+        }
+    },
+
+    onMouseLDown(x, y) {
+        if (this.totalContentH <= this._bodyH) return;
+        const sb = this._getScrollbarGeom();
+        if (x >= sb.sbX - S(4) && x <= sb.sbX + this.scrollW + S(4) && y >= sb.bodyTop && y <= sb.bodyTop + sb.bodyH) {
+            if (y >= sb.thumbY && y <= sb.thumbY + sb.thumbH) {
+                this.dragScroll = true;
+                this.dragScrollStartY = y;
+                this.dragScrollInitY = this.scrollY;
+            } else {
+                const ratio = (y - sb.bodyTop - sb.thumbH / 2) / Math.max(1, sb.bodyH - sb.thumbH);
+                this.scrollY = ratio * sb.maxScroll;
+                this._clampScroll();
+                window.RepaintRect(this.x, this.y, this.w, this.h);
+            }
+        }
+    },
+
+    onMouseLUp() {
+        this.dragScroll = false;
+    },
+
+    onKeyDown(vkey) {
+        if (this.totalContentH <= this._bodyH) return;
+        const pageStep = Math.max(S(60), this._bodyH - S(46));
+        const lineStep = S(46);
+        let changed = true;
+
+        if (vkey === VK_PGDN) {
+            this.scrollY += pageStep;
+        } else if (vkey === VK_PGUP) {
+            this.scrollY -= pageStep;
+        } else if (vkey === VK_HOME) {
+            this.scrollY = 0;
+        } else if (vkey === VK_END) {
+            this.scrollY = this.totalContentH;
+        } else if (vkey === VK_DOWN) {
+            this.scrollY += lineStep;
+        } else if (vkey === VK_UP) {
+            this.scrollY -= lineStep;
+        } else {
+            changed = false;
+        }
+
+        if (changed) {
+            this._clampScroll();
+            window.RepaintRect(this.x, this.y, this.w, this.h);
+        }
+    },
 
     onMouseRUp(x, y) {
         const menu = window.CreatePopupMenu();
@@ -955,7 +1158,7 @@ const BiographyView = {
         const token = ++this._loadToken;
         this.loading = true;
         this.bioSource = "Online";
-        this.bioText = `Refreshing detailed biography for "${artist}"...`;
+        this.bioText = `Refreshing biography for "${artist}"...`;
         this._setParagraphs(this.bioText);
         window.Repaint();
         this._fetchBySource(artist, src, token);
@@ -963,8 +1166,7 @@ const BiographyView = {
 
     onMouseWheel(step) {
         this.scrollY -= step * S(60);
-        const maxS = Math.max(0, this.totalTextH - this._bodyH);
-        this.scrollY = Math.max(0, Math.min(maxS, this.scrollY));
+        this._clampScroll();
         window.RepaintRect(this.x, this.y, this.w, this.h);
     }
 };

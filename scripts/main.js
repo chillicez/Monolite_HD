@@ -630,6 +630,10 @@ const Shell = {
     },
 
     onMouseMove(x, y, mask) {
+        if (BiographyView.dragScroll) {
+            BiographyView.onMouseMove(x, y, mask);
+            return;
+        }
         // Active slider dragging
         if (this.dragSeek) {
             this.dragSeekRatio = Math.max(0, Math.min(1, (x - this.seekRect.x) / Math.max(1, this.seekRect.w)));
@@ -754,6 +758,10 @@ const Shell = {
     },
 
     onMouseLUp(x, y, mask) {
+        if (BiographyView.dragScroll) {
+            BiographyView.onMouseLUp(x, y, mask);
+            return;
+        }
         if (this.dragSeek) {
             this.dragSeek = false;
             if (fb.PlaybackLength > 0) {
@@ -1007,6 +1015,7 @@ function on_mouse_leave() {
         window.Repaint();
     }
     TracklistView.onMouseLeave();
+    BiographyView.onMouseLeave();
 }
 
 function on_mouse_lbtn_down(x, y, mask) {
@@ -1032,6 +1041,8 @@ function on_mouse_wheel(step) {
 function on_key_down(vkey) {
     if (Shell.activeTab === "tracklist") {
         TracklistView.onKeyDown(vkey);
+    } else if (Shell.activeTab === "bio" && !Shell.findChildPanel("bio")) {
+        BiographyView.onKeyDown(vkey);
     } else if (Shell.activeTab === "library" && !Shell.findChildPanel("library")) {
         LibraryView.onKeyDown(vkey);
     }
