@@ -24,8 +24,15 @@ const BiographyView = {
     _hasPending: false,
     bioText: "",
     bioSource: "",
+    bioSourceUrl: "",
+    mbUrl: "",
     artistImg: null,
     loading: false,
+    _srcBtnRect: null,
+    _mbBtnRect: null,
+    _hoverBtn: null, // "source" | "mb" | null
+    _wsh: null,
+    _fso: null,
 
     paragraphs: [],     // { text, isHeading }
     wrappedLines: [],   // { text, isHeading }
@@ -166,6 +173,8 @@ const BiographyView = {
         this.scrollY = 0;
         this.bioText = "";
         this.bioSource = "";
+        this.bioSourceUrl = "";
+        this.mbUrl = "";
         this.artistImg = null;
         this.loading = false;
         this.currentArtist = "";
@@ -182,6 +191,8 @@ const BiographyView = {
             this.currentArtist = "";
             this.bioText = "No track selected. Play or select a track to view artist biography and photo.";
             this.bioSource = "";
+            this.bioSourceUrl = "";
+            this.mbUrl = "";
             this.artistImg = null;
             this._setParagraphs(this.bioText);
             return;
@@ -194,6 +205,8 @@ const BiographyView = {
         this.currentArtist = artist;
         this.scrollY = 0;
         this.artistImg = null;
+        this.bioSourceUrl = "";
+        this.mbUrl = "";
 
         const src = this._getSource();
         const token = ++this._loadToken;
@@ -203,6 +216,8 @@ const BiographyView = {
         if (cached) {
             this.bioText = cached.text;
             this.bioSource = cached.source;
+            this.bioSourceUrl = cached.sourceUrl || "";
+            this.mbUrl = cached.mbUrl || "";
             this.artistImg = cached.image;
             this.loading = false;
             this._setParagraphs(this.bioText);
@@ -240,7 +255,22 @@ const BiographyView = {
             if (raw) {
                 const imgPath = `${dir}${safe}.jpg`;
                 const img = utils.IsFile(imgPath) ? gdi.Image(imgPath) : null;
-                return { text: raw, source: label, image: img };
+                let meta = null;
+                const metaPath = `${dir}${safe}.meta.json`;
+                if (utils.IsFile(metaPath)) {
+                    try {
+                        meta = JSON.parse(utils.ReadTextFile(metaPath, 65001));
+                    } catch (e) {
+                        meta = null;
+                    }
+                }
+                return {
+                    text: raw,
+                    source: (meta && meta.sourceLabel) || label,
+                    image: img,
+                    sourceUrl: (meta && meta.sourceUrl) || "",
+                    mbUrl: (meta && meta.mbUrl) || ""
+                };
             }
         }
         return null;
@@ -453,33 +483,99 @@ const BiographyView = {
         } catch (e) {}
     },
 
+    _writeCacheMeta(dir, safe, meta) {
+        try {
+            utils.WriteTextFile(`${dir}${safe}.meta.json`, JSON.stringify(meta), false);
+        } catch (e) {}
+    },
+
+    _deleteFileSafe(path) {
+        if (!path || !utils.IsFile(path)) return;
+        try {
+            if (typeof utils.RemovePath === "function") {
+                utils.RemovePath(path);
+                return;
+            }
+        } catch (e) {}
+        try {
+            if (!this._fso) this._fso = new ActiveXObject("Scripting.FileSystemObject");
+            if (this._fso.FileExists(path)) this._fso.DeleteFile(path, true);
+        } catch (e) {}
+    },
+
+    _moveFileSafe(src, dst) {
+        try {
+            if (!this._fso) this._fso = new ActiveXObject("Scripting.FileSystemObject");
+            if (this._fso.FileExists(dst)) this._fso.DeleteFile(dst, true);
+            if (this._fso.FileExists(src)) {
+                this._fso.MoveFile(src, dst);
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    },
+
+    _openUrl(url) {
+        if (!url || !/^https?:\/\//i.test(url)) return;
+        try {
+            if (!this._wsh) this._wsh = new ActiveXObject("WScript.Shell");
+            this._wsh.Run(`"${url}"`, 1, false);
+        } catch (e) {
+            try {
+                if (typeof utils.Run === "function") utils.Run(url);
+            } catch (e2) {}
+        }
+    },
+
     async _downloadArtistImage(imgUrl, dir, artist, token) {
         if (!imgUrl || typeof http === "undefined" || typeof http.DownloadAsync !== "function") return null;
-        const dest = `${dir}${this._sanitizeFilename(artist)}.jpg`;
+        const safe = this._sanitizeFilename(artist);
+        const dest = `${dir}${safe}.jpg`;
+        const tmpDest = `${dir}${safe}.jpg.tmp`;
+        this._deleteFileSafe(tmpDest);
         try {
             let task = null;
             try {
-                task = http.DownloadAsync(imgUrl, dest, {
+                task = http.DownloadAsync(imgUrl, tmpDest, {
                     Headers: { "User-Agent": this.USER_AGENT },
                     Timeout: 15000
                 });
             } catch (e) {
-                task = http.DownloadAsync(imgUrl, dest);
+                task = http.DownloadAsync(imgUrl, tmpDest);
             }
             await task.Result;
-            if (token !== this._loadToken || artist !== this.currentArtist) return null;
-            if (utils.IsFile(dest)) return gdi.Image(dest);
-        } catch (e) {}
-        return null;
+            if (token !== this._loadToken || artist !== this.currentArtist) {
+                this._deleteFileSafe(tmpDest);
+                return null;
+            }
+            if (utils.IsFile(tmpDest)) {
+                let sizeOk = true;
+                try {
+                    if (!this._fso) this._fso = new ActiveXObject("Scripting.FileSystemObject");
+                    sizeOk = this._fso.GetFile(tmpDest).Size > 256;
+                } catch (e) {}
+                if (sizeOk && this._moveFileSafe(tmpDest, dest)) {
+                    const im = gdi.Image(dest);
+                    if (im && im.Width > 0) return im;
+                } else {
+                    this._deleteFileSafe(tmpDest);
+                }
+            }
+        } catch (e) {
+            this._deleteFileSafe(tmpDest);
+        }
+        return utils.IsFile(dest) ? gdi.Image(dest) : null;
     },
 
     _isStale(artist, token) {
         return token !== this._loadToken || artist !== this.currentArtist;
     },
 
-    _applyResult(text, sourceLabel, image) {
+    _applyResult(text, sourceLabel, image, sourceUrl = "", mbUrl = "") {
         this.bioText = text;
         this.bioSource = sourceLabel;
+        this.bioSourceUrl = sourceUrl || "";
+        this.mbUrl = mbUrl || "";
         this.artistImg = image || null;
         this.loading = false;
         this._setParagraphs(this.bioText);
@@ -548,6 +644,7 @@ const BiographyView = {
         return lines.join("\n");
     },
 
+    // Returns { text, mbUrl }
     async _fetchMusicBrainzMeta(artist, token, wikidataQid = "", shortDesc = "") {
         try {
             // 1) Try direct MBID lookup first (bypasses MusicBrainz search-shed 503s)
@@ -560,7 +657,7 @@ const BiographyView = {
             }
             if (!mbid && wikidataQid) {
                 mbid = await this._resolveMbidFromWikidata(wikidataQid, artist, token);
-                if (this._isStale(artist, token)) return "";
+                if (this._isStale(artist, token)) return { text: "", mbUrl: "" };
             }
 
             if (mbid) {
@@ -568,12 +665,13 @@ const BiographyView = {
                 let r = await this._httpRequest(lookupUrl);
                 if (r.status === 503 && !this._isStale(artist, token)) {
                     await this._delay(1200);
-                    if (this._isStale(artist, token)) return "";
+                    if (this._isStale(artist, token)) return { text: "", mbUrl: "" };
                     r = await this._httpRequest(lookupUrl);
                 }
                 if (r.ok && r.data && r.data.id) {
                     const formatted = this._formatMusicBrainzArtist(r.data);
-                    if (formatted) return formatted;
+                    const url = `https://musicbrainz.org/artist/${encodeURIComponent(r.data.id)}`;
+                    return { text: formatted, mbUrl: url };
                 }
             }
 
@@ -583,7 +681,7 @@ const BiographyView = {
             let sr = await this._httpRequest(searchUrl);
             if (sr.status === 503 && !this._isStale(artist, token)) {
                 await this._delay(1200);
-                if (this._isStale(artist, token)) return "";
+                if (this._isStale(artist, token)) return { text: "", mbUrl: "" };
                 sr = await this._httpRequest(searchUrl);
             }
             if (!this._isStale(artist, token) && sr.ok && sr.data && sr.data.artists && sr.data.artists.length) {
@@ -603,15 +701,16 @@ const BiographyView = {
                 if (!hit && (sr.data.artists[0].score || 0) >= 90) {
                     hit = sr.data.artists[0];
                 }
-                if (hit) {
+                if (hit && hit.id) {
                     const formatted = this._formatMusicBrainzArtist(hit);
-                    if (formatted) return formatted;
+                    const url = `https://musicbrainz.org/artist/${encodeURIComponent(hit.id)}`;
+                    return { text: formatted, mbUrl: url };
                 }
             }
         } catch (e) {}
 
-        // 3) Graceful fallback: Wikipedia short description if MusicBrainz was busy/unavailable
-        return shortDesc ? shortDesc.trim() : "";
+        // 3) Graceful fallback: Wikipedia short description (no MusicBrainz button since MB didn't match)
+        return { text: shortDesc ? shortDesc.trim() : "", mbUrl: "" };
     },
 
     // --- Wikipedia (concise article + portrait + Wikidata QID) -------------
@@ -681,17 +780,24 @@ const BiographyView = {
 
                     const qid = (pg.pageprops && pg.pageprops.wikibase_item) || "";
                     const shortDesc = (pg.pageprops && pg.pageprops["wikibase-shortdesc"]) || "";
-                    const mbMeta = await this._fetchMusicBrainzMeta(artist, token, qid, shortDesc);
+                    const mbRes = await this._fetchMusicBrainzMeta(artist, token, qid, shortDesc);
                     if (this._isStale(artist, token)) return null;
 
-                    if (mbMeta) {
-                        text = `${mbMeta}\n\n${text}`;
+                    if (mbRes.text) {
+                        text = `${mbRes.text}\n\n${text}`;
                     }
+                    const pageTitle = pg.title || title;
+                    const sourceUrl = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageTitle.replace(/ /g, "_"))}`;
+                    const label = `Wikipedia (${lang.toUpperCase()})`;
+                    const safe = this._sanitizeFilename(artist);
                     const dir = `${this.localCacheDir}wikipedia_${lang}\\`;
-                    this._writeCacheText(dir, this._sanitizeFilename(artist), text);
+                    this._writeCacheText(dir, safe, text);
+                    this._writeCacheMeta(dir, safe, { sourceLabel: label, sourceUrl: sourceUrl, mbUrl: mbRes.mbUrl });
+                    // Remove stale flat legacy cache if present so it won't shadow fresh cache
+                    this._deleteFileSafe(`${this.localCacheDir}${safe}.txt`);
                     const imgUrl = (pg.thumbnail && pg.thumbnail.source) || "";
                     const img = await this._downloadArtistImage(imgUrl, dir, artist, token);
-                    return { text: text, image: img };
+                    return { text: text, image: img, sourceUrl: sourceUrl, mbUrl: mbRes.mbUrl };
                 }
             }
         } catch (e) {}
@@ -706,11 +812,13 @@ const BiographyView = {
         if (this._isStale(artist, token)) return;
         const label = `Wikipedia (${lang.toUpperCase()})`;
         if (res && res.text) {
-            this._applyResult(res.text, label, res.image);
+            this._applyResult(res.text, label, res.image, res.sourceUrl, res.mbUrl);
             return;
         }
         this.loading = false;
         this.bioSource = label;
+        this.bioSourceUrl = "";
+        this.mbUrl = "";
         this.bioText = `No biography article found on Wikipedia (${lang.toUpperCase()}) for "${artist}".\n\nRight-click -> Biography Source to try another language or Last.fm, or click "Refresh Biography Online" to retry.`;
         this._setParagraphs(this.bioText);
         window.Repaint();
@@ -726,19 +834,21 @@ const BiographyView = {
             } catch (e) {}
             if (this._isStale(artist, token)) return;
             if (res && res.text) {
-                this._applyResult(res.text, `Wikipedia (${lang.toUpperCase()})`, res.image);
+                this._applyResult(res.text, `Wikipedia (${lang.toUpperCase()})`, res.image, res.sourceUrl, res.mbUrl);
                 return;
             }
         }
 
         if (!this._isStale(artist, token)) {
-            const mbMeta = await this._fetchMusicBrainzMeta(artist, token);
-            if (!this._isStale(artist, token) && mbMeta) {
-                this._applyResult(mbMeta, "MusicBrainz", null);
+            const mbRes = await this._fetchMusicBrainzMeta(artist, token);
+            if (!this._isStale(artist, token) && mbRes.text) {
+                this._applyResult(mbRes.text, "MusicBrainz", null, mbRes.mbUrl, "");
                 return;
             }
             this.loading = false;
             this.bioSource = "Local Metadata";
+            this.bioSourceUrl = "";
+            this.mbUrl = "";
             this.bioText = `No biography article found on Wikipedia (ZH/JA/EN) for "${artist}".\n\nRight-click -> "Refresh Biography Online" to retry, or switch Biography Source to Last.fm.`;
             this._setParagraphs(this.bioText);
             window.Repaint();
@@ -785,8 +895,16 @@ const BiographyView = {
 
             const text = sections.join("\n\n").trim();
             if (text && text.length > 20) {
+                const safe = this._sanitizeFilename(artist);
                 const dir = `${this.localCacheDir}lastfm\\`;
-                this._writeCacheText(dir, this._sanitizeFilename(artist), text);
+                const sourceUrl = (a.url && /^https?:\/\//i.test(a.url))
+                    ? a.url
+                    : `https://www.last.fm/music/${encodeURIComponent(artist)}`;
+                const mbUrl = (a.mbid && a.mbid.length === 36)
+                    ? `https://musicbrainz.org/artist/${encodeURIComponent(a.mbid)}`
+                    : "";
+                this._writeCacheText(dir, safe, text);
+                this._writeCacheMeta(dir, safe, { sourceLabel: "Last.fm", sourceUrl: sourceUrl, mbUrl: mbUrl });
                 let imgUrl = "";
                 const imgs = a.image || [];
                 for (let i = 0; i < imgs.length; i++) {
@@ -798,7 +916,7 @@ const BiographyView = {
                 }
                 const img = await this._downloadArtistImage(imgUrl, dir, artist, token);
                 if (this._isStale(artist, token)) return;
-                this._applyResult(text, "Last.fm", img);
+                this._applyResult(text, "Last.fm", img, sourceUrl, mbUrl);
                 return;
             }
         }
@@ -946,16 +1064,43 @@ const BiographyView = {
 
         const headerY = this.y + pad;
         const artistTitle = this.currentArtist || "Biography";
-        gr.GdiDrawText(artistTitle, fHeader, COL.grpTitle, textX, headerY, textW - S(150), S(34), DT_LV);
+
+        // Right-aligned pills: [MusicBrainz] [Source]
+        this._srcBtnRect = null;
+        this._mbBtnRect = null;
+        let pillsLeft = textX + textW;
 
         if (this.bioSource) {
             const bw = gr.CalcTextWidth(this.bioSource, fBadge) + S(18);
             const bh = S(22);
-            const bx = textX + textW - bw;
+            const bx = pillsLeft - bw;
             const by = headerY + S(6);
-            gr.FillRoundRect(bx, by, bw, bh, S(4), S(4), COL.badgePlaying);
+            const hov = this._hoverBtn === "source" && !!this.bioSourceUrl;
+            const bgCol = hov ? RGB(164, 191, 71) : COL.badgePlaying;
+            gr.FillRoundRect(bx, by, bw, bh, S(4), S(4), bgCol);
             gr.GdiDrawText(this.bioSource, fBadge, COL.white, bx, by, bw, bh, DT_CV);
+            if (this.bioSourceUrl) {
+                this._srcBtnRect = { x: bx, y: by, w: bw, h: bh };
+            }
+            pillsLeft = bx - S(8);
         }
+
+        if (this.mbUrl) {
+            const mbLabel = "MusicBrainz";
+            const mw = gr.CalcTextWidth(mbLabel, fBadge) + S(18);
+            const mh = S(22);
+            const mx = pillsLeft - mw;
+            const my = headerY + S(6);
+            const hov = this._hoverBtn === "mb";
+            const bgCol = hov ? RGB(72, 72, 76) : COL.badgeNormal;
+            gr.FillRoundRect(mx, my, mw, mh, S(4), S(4), bgCol);
+            gr.GdiDrawText(mbLabel, fBadge, COL.white, mx, my, mw, mh, DT_CV);
+            this._mbBtnRect = { x: mx, y: my, w: mw, h: mh };
+            pillsLeft = mx - S(8);
+        }
+
+        const titleMaxW = Math.max(S(60), pillsLeft - textX - S(6));
+        gr.GdiDrawText(artistTitle, fHeader, COL.grpTitle, textX, headerY, titleMaxW, S(34), DT_LV);
 
         const divY = headerY + S(42);
         gr.FillSolidRect(textX, divY, textW, S1(1), COL.topBorder);
@@ -1035,6 +1180,10 @@ const BiographyView = {
         }
     },
 
+    _inRect(x, y, r) {
+        return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    },
+
     onMouseMove(x, y) {
         if (this.dragScroll) {
             const sb = this._getScrollbarGeom();
@@ -1045,6 +1194,20 @@ const BiographyView = {
             window.RepaintRect(this.x, this.y, this.w, this.h);
             return;
         }
+
+        // Header pill hover detection (clickable only when URL is valid)
+        let newHoverBtn = null;
+        if (this._inRect(x, y, this._srcBtnRect) && this.bioSourceUrl) newHoverBtn = "source";
+        else if (this._inRect(x, y, this._mbBtnRect) && this.mbUrl) newHoverBtn = "mb";
+
+        if (newHoverBtn !== this._hoverBtn) {
+            this._hoverBtn = newHoverBtn;
+            window.SetCursor(newHoverBtn ? IDC_HAND : IDC_ARROW);
+            window.RepaintRect(this.x, this.y, this.w, S(76));
+        } else if (newHoverBtn) {
+            window.SetCursor(IDC_HAND);
+        }
+
         const needScroll = this.totalContentH > this._bodyH;
         const sb = this._getScrollbarGeom();
         const over = needScroll && x >= sb.sbX - S(4) && x <= sb.sbX + this.scrollW + S(4) && y >= sb.bodyTop && y <= sb.bodyTop + sb.bodyH;
@@ -1055,6 +1218,11 @@ const BiographyView = {
     },
 
     onMouseLeave() {
+        if (this._hoverBtn) {
+            this._hoverBtn = null;
+            window.SetCursor(IDC_ARROW);
+            window.RepaintRect(this.x, this.y, this.w, S(76));
+        }
         if (this.scrollHover) {
             this.scrollHover = false;
             const sb = this._getScrollbarGeom();
@@ -1063,6 +1231,14 @@ const BiographyView = {
     },
 
     onMouseLDown(x, y) {
+        if (this._inRect(x, y, this._srcBtnRect) && this.bioSourceUrl) {
+            this._openUrl(this.bioSourceUrl);
+            return;
+        }
+        if (this._inRect(x, y, this._mbBtnRect) && this.mbUrl) {
+            this._openUrl(this.mbUrl);
+            return;
+        }
         if (this.totalContentH <= this._bodyH) return;
         const sb = this._getScrollbarGeom();
         if (x >= sb.sbX - S(4) && x <= sb.sbX + this.scrollW + S(4) && y >= sb.bodyTop && y <= sb.bodyTop + sb.bodyH) {
@@ -1158,6 +1334,8 @@ const BiographyView = {
         const token = ++this._loadToken;
         this.loading = true;
         this.bioSource = "Online";
+        this.bioSourceUrl = "";
+        this.mbUrl = "";
         this.bioText = `Refreshing biography for "${artist}"...`;
         this._setParagraphs(this.bioText);
         window.Repaint();

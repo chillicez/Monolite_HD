@@ -436,31 +436,12 @@ const TracklistView = {
 
         if (needScroll) {
             this._paintScrollbar(gr);
-            this._paintScrollRowLines(gr);
         }
     },
 
     // Width available to right-aligned row content (excludes the scrollbar column)
     _contentW() {
         return (this.totalH > this.h) ? Math.max(0, this.w - this.scrollW) : this.w;
-    },
-
-    // Full-width 2px horizontal separators re-drawn above the scrollbar track so
-    // album group cards / bevel lines stay continuous to the right edge.
-    _paintScrollRowLines(gr) {
-        const lw = S1(1);
-        const viewTop = Math.round(this.scrollY);
-        const viewBot = viewTop + this.h;
-        const startIdx = this._findFirstVisibleRow(viewTop);
-        for (let i = startIdx; i < this.vrows.length; i++) {
-            const vr = this.vrows[i];
-            if (vr.y >= viewBot) break;
-            const screenY = Math.round(this.y + vr.y - this.scrollY);
-            if (screenY < this.y - vr.h || screenY > this.y + this.h) continue;
-            if (vr.type !== "group") continue;
-            gr.FillSolidRect(this.x, screenY, this.w, lw, COL.grpTopHi);
-            gr.FillSolidRect(this.x, screenY + vr.h - lw, this.w, lw, COL.grpBotLine);
-        }
     },
 
     _paintGroupHeader(gr, grp, x, y, w, h, isPlayingGroup, isHover) {
