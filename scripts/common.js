@@ -288,16 +288,14 @@ const SkinImages = {
 
 // --- Deterministic Vertical Gradient (top -> bottom) ---
 // JSplitter's gr.FillGradRect (GDI+ LinearGradientBrush, WrapModeTileFlipXY) has a
-// tiling-seam bug on wide/short strips: the first scanline of the filled rect can
-// pick up the END colour of the gradient. On album group headers (1132 x 28 px)
-// that showed up as a stray 1px dark horizontal line near the bottom of the cover.
-// Drawing each scanline with FillSolidRect avoids the GDI+ brush completely.
+// tiling-seam bug on wide/short strips, and GDI+ DrawImage on 1px-wide bitmaps
+// clips/fades the right half. Drawing each scanline with FillSolidRect is exact.
 function fillGradV(gr, x, y, w, h, colTop, colBot) {
     const ix = Math.round(x), iy = Math.round(y), iw = Math.round(w), ih = Math.round(h);
     if (iw <= 0 || ih <= 0) return;
     const a1 = (colTop >>> 24) & 0xff, r1 = (colTop >>> 16) & 0xff, g1 = (colTop >>> 8) & 0xff, b1 = colTop & 0xff;
-    if (ih === 1) {
-        gr.FillSolidRect(ix, iy, iw, 1, colTop);
+    if (ih === 1 || colTop === colBot) {
+        gr.FillSolidRect(ix, iy, iw, ih, colTop);
         return;
     }
     const a2 = (colBot >>> 24) & 0xff, r2 = (colBot >>> 16) & 0xff, g2 = (colBot >>> 8) & 0xff, b2 = colBot & 0xff;
@@ -333,7 +331,8 @@ const ArtCache = {
     entries: new Map(),
     thumbs: new Map(),
     pending: new Set(),
-    maxItems: 180,
+    maxItems: 40,
+    maxThumbs: 180,
 
     makeKey(metadb, artId) {
         if (!metadb) return "";
@@ -377,7 +376,7 @@ const ArtCache = {
         } catch (e) {
             thumb = full;
         }
-        if (this.thumbs.size >= this.maxItems) {
+        if (this.thumbs.size >= this.maxThumbs) {
             const oldest = this.thumbs.keys().next().value;
             this.thumbs.delete(oldest);
         }

@@ -34,6 +34,7 @@ const TracklistView = {
     dragScrollInitY: 0,
     scrollHover: false,
     anchorPlIndex: -1,
+    _dirty: false,
 
     // Batch TitleFormat evaluator (single C++ pass using printable literal delimiter '||~||')
     tfBatch: fb.TitleFormat(
@@ -132,7 +133,12 @@ const TracklistView = {
         return true;
     },
 
+    markDirty() {
+        this._dirty = true;
+    },
+
     rebuild(resetScroll = false) {
+        this._dirty = false;
         this.updateMetrics();
         this.groups = [];
         const plIdx = plman.ActivePlaylist;
@@ -375,6 +381,7 @@ const TracklistView = {
 
     paint(gr) {
         if (this.w <= 0 || this.h <= 0) return;
+        if (this._dirty) this.rebuild(false);
 
         gr.FillSolidRect(this.x, this.y, this.w, this.h, COL.white);
         // 1px top highlight below top bar
@@ -695,6 +702,17 @@ const TracklistView = {
 
     onPlaybackStop() {},
 
+    _repaintVRow(idx) {
+        if (idx < 0 || idx >= this.vrows.length) return;
+        const vr = this.vrows[idx];
+        const sy = Math.round(this.y + vr.y - this.scrollY);
+        const top = Math.max(this.y, sy);
+        const bot = Math.min(this.y + this.h, sy + vr.h);
+        if (bot > top) {
+            window.RepaintRect(this.x, top, this.w, bot - top);
+        }
+    },
+
     // --- Mouse & Keyboard Interaction ---
     onMouseMove(x, y, mask) {
         if (this.dragScroll) {
@@ -720,16 +738,23 @@ const TracklistView = {
 
         const idx = this._findRowAtY(y - this.y + this.scrollY);
         if (idx !== this.hoverVRow) {
+            const prev = this.hoverVRow;
             this.hoverVRow = idx;
-            window.RepaintRect(this.x, this.y, this.w, this.h);
+            this._repaintVRow(prev);
+            this._repaintVRow(idx);
         }
     },
 
     onMouseLeave() {
         if (this.hoverVRow !== -1 || this.scrollHover) {
+            const prev = this.hoverVRow;
             this.hoverVRow = -1;
+            const hadScrollHover = this.scrollHover;
             this.scrollHover = false;
-            window.RepaintRect(this.x, this.y, this.w, this.h);
+            this._repaintVRow(prev);
+            if (hadScrollHover) {
+                window.RepaintRect(this.x + this.w - this.scrollW - 2, this.y, this.scrollW + 2, this.h);
+            }
         }
     },
 
@@ -855,6 +880,12 @@ const TracklistView = {
                 const indices = [];
                 for (let k = vr.group.startPlIndex; k <= vr.group.endPlIndex; k++) indices.push(k);
                 plman.SetPlaylistSelection(plIdx, indices, true);
+            } else if (vr.type === "disc") {
+                plman.ClearPlaylistSelection(plIdx);
+                const indices = [];
+                for (let k = vr.startPlIndex; k <= vr.endPlIndex; k++) indices.push(k);
+                plman.SetPlaylistSelection(plIdx, indices, true);
+                plman.SetPlaylistFocusItem(plIdx, vr.startPlIndex);
             }
             window.RepaintRect(this.x, this.y, this.w, this.h);
         }
@@ -864,18 +895,14 @@ const TracklistView = {
         const cmm = fb.CreateContextMenuManager();
 
         if (selItems && selItems.Count > 0) {
-            menu.AppendMenuItem(MF_STRING, 1, "Play (播放选中项)");
-            menu.AppendMenuItem(MF_STRING, 2, "Remove from Playlist (从列表移除)");
+            menu.AppendMenuItem(MF_STRING, 2, "Remove from Playlist");
             menu.AppendMenuSeparator();
             cmm.InitContext(selItems);
             cmm.BuildMenu(menu, 100, -1);
         }
 
         const ret = menu.TrackPopupMenu(x, y);
-        if (ret === 1) {
-            const focus = plman.GetPlaylistFocusItemIndex(plIdx);
-            plman.ExecutePlaylistDefaultAction(plIdx, focus >= 0 ? focus : 0);
-        } else if (ret === 2) {
+        if (ret === 2) {
             plman.UndoBackup(plIdx);
             plman.RemovePlaylistSelection(plIdx, false);
         } else if (ret >= 100) {

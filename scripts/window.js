@@ -22,6 +22,7 @@ const WindowGuard = {
     lastCheckTick: 0,
     frameOk: false,
     started: false,
+    _timers: [],
 
     MIN_DP_W: 260,        // minimum window width  in 96-dpi units (520 px @ 200%, ~13% of a 4K screen)
     MIN_DP_H: 240,        // minimum window height in 96-dpi units
@@ -172,11 +173,19 @@ const WindowGuard = {
         // UI Wizard re-applies its persisted (borderless) settings after startup -> keep fixing a few times.
         const delays = [200, 600, 1500, 3000, 6000, 12000];
         for (let i = 0; i < delays.length; i++) {
-            setTimeout(() => {
+            const tid = setTimeout(() => {
                 try { this.verifyAndFix(); } catch (e) { this._log("verify error: " + e.message); }
                 try { Shell.onWindowGuardUpdated(); } catch (e) {}
             }, delays[i]);
+            this._timers.push(tid);
         }
+    },
+
+    stop() {
+        for (let i = 0; i < this._timers.length; i++) {
+            try { clearTimeout(this._timers[i]); } catch (e) {}
+        }
+        this._timers = [];
     },
 
     // Called from on_size: cheap, throttled verification while the window is settling
@@ -193,7 +202,8 @@ const WindowGuard = {
         this.checks = 0;
         const ok = this.apply();
         // second pass shortly afterwards in case UI Wizard re-applied in between
-        setTimeout(() => { try { this.verifyAndFix(); } catch (e) {} }, 300);
+        const tid = setTimeout(() => { try { this.verifyAndFix(); } catch (e) {} }, 300);
+        this._timers.push(tid);
         return ok;
     },
 

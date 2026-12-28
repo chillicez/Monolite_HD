@@ -24,6 +24,7 @@ const LibraryView = {
     scrollY: 0,
     barH: 34,
     rowH: 26,
+    _modeBtnRects: [],
 
     modeNames: ["按艺人 / 专辑", "按专辑", "按流派 / 艺人", "按文件夹目录"],
 
@@ -222,12 +223,14 @@ const LibraryView = {
         const fNorm = Fonts.get(12, 0);
 
         let bx = this.x + S(10);
+        this._modeBtnRects = [];
         for (let m = 0; m < this.modeNames.length; m++) {
             const label = this.modeNames[m];
             const bw = gr.CalcTextWidth(label, fBtn) + S(20);
             const bh = S(22);
             const bt = by + Math.round((this.barH - bh) / 2);
             const act = this.viewMode === m;
+            this._modeBtnRects.push({ x1: bx, x2: bx + bw, mode: m });
             gr.FillRoundRect(bx, bt, bw, bh, S(4), S(4), act ? COL.badgePlaying : COL.white);
             if (!act) gr.DrawRoundRect(bx, bt, bw, bh, S(4), S(4), 1, COL.topBorder);
             gr.GdiDrawText(label, fBtn, act ? COL.white : COL.grpTitle, bx, bt, bw, bh, DT_CV);
@@ -305,26 +308,19 @@ const LibraryView = {
     onMouseLDown(x, y) {
         // Sub-toolbar click
         if (y < this.y + this.barH) {
-            const imgTmp = gdi.CreateImage(1, 1);
-            const gTmp = imgTmp.GetGraphics();
-            const fBtn = Fonts.get(11, 1);
-            let bx = this.x + S(10);
-            for (let m = 0; m < this.modeNames.length; m++) {
-                const bw = gTmp.CalcTextWidth(this.modeNames[m], fBtn) + S(20);
-                if (x >= bx && x <= bx + bw) {
-                    imgTmp.ReleaseGraphics(gTmp);
-                    if (this.viewMode !== m) {
-                        this.viewMode = m;
-                        window.SetProperty("MonoLite.LibraryMode", m);
+            for (let i = 0; i < this._modeBtnRects.length; i++) {
+                const r = this._modeBtnRects[i];
+                if (x >= r.x1 && x <= r.x2) {
+                    if (this.viewMode !== r.mode) {
+                        this.viewMode = r.mode;
+                        window.SetProperty("MonoLite.LibraryMode", r.mode);
                         this.scrollY = 0;
                         this.buildTree();
                         window.RepaintRect(this.x, this.y, this.w, this.h);
                     }
                     return;
                 }
-                bx += bw + S(8);
             }
-            imgTmp.ReleaseGraphics(gTmp);
 
             if (x >= this.x + this.w - S(255)) {
                 try {
@@ -387,9 +383,9 @@ const LibraryView = {
 
         if (item) {
             handles = this._getNodeHandleList(item.node);
-            menu.AppendMenuItem(MF_STRING, 1, "Send to Tracklist & Play (发送到列表并播放)");
-            menu.AppendMenuItem(MF_STRING, 2, "Send to New Playlist (新建播放列表)");
-            menu.AppendMenuItem(MF_STRING, 3, "Add to Active Playlist (追加到当前列表)");
+            menu.AppendMenuItem(MF_STRING, 1, "Send to Tracklist && Play");
+            menu.AppendMenuItem(MF_STRING, 2, "Send to New Playlist");
+            menu.AppendMenuItem(MF_STRING, 3, "Add to Active Playlist");
             menu.AppendMenuSeparator();
             if (handles && handles.Count > 0) {
                 cmm.InitContext(handles);
@@ -397,8 +393,8 @@ const LibraryView = {
                 menu.AppendMenuSeparator();
             }
         }
-        menu.AppendMenuItem(MF_STRING, 10, "Collapse All Nodes (全部收起)");
-        menu.AppendMenuItem(MF_STRING, 11, "Reload Media Library (重新加载媒体库)");
+        menu.AppendMenuItem(MF_STRING, 10, "Collapse All Nodes");
+        menu.AppendMenuItem(MF_STRING, 11, "Reload Media Library");
 
         const ret = menu.TrackPopupMenu(x, y);
         if (ret === 1 && item) {

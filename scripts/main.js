@@ -79,6 +79,8 @@ const Shell = {
         library: ["library tree", "album list", "sql tree"],
         bio: ["biography", "biography view"]
     },
+    _childPanelCache: {},
+    _metadbTimer: null,
 
     init() {
         DPI.detect();
@@ -104,6 +106,7 @@ const Shell = {
     },
 
     findChildPanel(role) {
+        if (role in this._childPanelCache) return this._childPanelCache[role];
         if (typeof window.GetPanelCount !== "function") return null;
         const targets = this.childAliases[role] || [];
         const count = window.GetPanelCount();
@@ -115,11 +118,13 @@ const Shell = {
                 const t = (p.Text || "").trim().toLowerCase();
                 for (let j = 0; j < targets.length; j++) {
                     if (n === targets[j] || t === targets[j] || n.indexOf(targets[j]) >= 0) {
+                        this._childPanelCache[role] = p;
                         return p;
                     }
                 }
             } catch (e) {}
         }
+        this._childPanelCache[role] = null;
         return null;
     },
 
@@ -310,6 +315,7 @@ const Shell = {
     },
 
     syncChildPanels() {
+        this._childPanelCache = {};
         this.lockAllChildPanels();
         const contentY = this.viewport.y;
         const contentH = this.viewport.h;
@@ -385,6 +391,7 @@ const Shell = {
         // so the first Cover paint is a 1:1 blit and never exposes the black host gap.
         if (tab === "cover") CoverView.prepare();
         this.syncChildPanels();
+        if (tab === "tracklist" && TracklistView._dirty) TracklistView.rebuild(false);
         if (tab === "bio") BiographyView.ensureLoaded();
         if (tab === "library") LibraryView.ensureLoaded();
         window.Repaint();
@@ -875,15 +882,16 @@ const Shell = {
 
     showCoverMenu(x, y) {
         const menu = window.CreatePopupMenu();
-        menu.AppendMenuItem(MF_STRING, 1, "Front Cover (正面封面)");
-        menu.AppendMenuItem(MF_STRING, 2, "Back Cover (背面封底)");
-        menu.AppendMenuItem(MF_STRING, 3, "Disc Art (碟面图)");
-        menu.AppendMenuItem(MF_STRING, 4, "Artist Photo (艺人照)");
+        menu.AppendMenuItem(MF_STRING, 1, "Front Cover");
+        menu.AppendMenuItem(MF_STRING, 2, "Back Cover");
+        menu.AppendMenuItem(MF_STRING, 3, "Disc Art");
+        menu.AppendMenuItem(MF_STRING, 4, "Artist Photo");
         const map = [AlbumArtId.front, AlbumArtId.back, AlbumArtId.disc, AlbumArtId.artist];
         menu.CheckMenuRadioItem(1, 4, map.indexOf(CoverView.artId) + 1);
         const ret = menu.TrackPopupMenu(x, y);
         if (ret >= 1 && ret <= 4) {
             CoverView.artId = map[ret - 1];
+            CoverView.prepare();
             window.Repaint();
         }
     },
@@ -925,13 +933,13 @@ const Shell = {
             subZoom.AppendMenuItem(MF_STRING, 100 + i, label);
             if (DPI.zoomProp === z) subZoom.CheckMenuItem(100 + i, true);
         }
-        subZoom.AppendTo(menu, MF_STRING, "4K UI Scaling (界面缩放)");
+        subZoom.AppendTo(menu, MF_STRING, "4K UI Scaling");
         menu.AppendMenuSeparator();
-        menu.AppendMenuItem(MF_STRING, 93, "Restore Native Title Bar && Resizing (强制恢复原生标题栏/可缩放)");
-        menu.AppendMenuItem(MF_STRING, 94, "Toggle Native Menu Bar / Toolbars (显示/隐藏原生菜单栏)");
-        menu.AppendMenuItem(MF_STRING, 95, "Window Diagnostics (窗口诊断信息)");
+        menu.AppendMenuItem(MF_STRING, 93, "Restore Native Title Bar && Resizing");
+        menu.AppendMenuItem(MF_STRING, 94, "Toggle Native Menu Bar / Toolbars");
+        menu.AppendMenuItem(MF_STRING, 95, "Window Diagnostics");
         menu.AppendMenuSeparator();
-        menu.AppendMenuItem(MF_STRING, 91, "Re-sync JSplitter Child Panels (刷新子面板布局)");
+        menu.AppendMenuItem(MF_STRING, 91, "Re-sync JSplitter Child Panels");
         menu.AppendMenuItem(MF_STRING, 92, "Configure JSplitter Panel...");
         menu.AppendMenuSeparator();
         const fbMenus = this.appendFoobarMainMenus(menu);
@@ -1032,7 +1040,11 @@ function on_key_down(vkey) {
 function on_playback_new_track(metadb) {
     CoverView.updateTrack(metadb);
     TracklistView.onPlaybackNewTrack(metadb);
-    BiographyView.onTrackChanged(metadb);
+    if (Shell.activeTab === "bio" && !Shell.findChildPanel("bio")) {
+        BiographyView.onTrackChanged(metadb);
+    } else {
+        BiographyView.setPendingTrack(metadb);
+    }
     window.Repaint();
 }
 
@@ -1073,7 +1085,11 @@ function on_item_focus_change(playlistIndex, from, to) {
     if (!fb.IsPlaying) {
         const focusItem = fb.GetFocusItem();
         CoverView.updateTrack(focusItem);
-        BiographyView.onTrackChanged(focusItem);
+        if (Shell.activeTab === "bio" && !Shell.findChildPanel("bio")) {
+            BiographyView.onTrackChanged(focusItem);
+        } else {
+            BiographyView.setPendingTrack(focusItem);
+        }
     }
     if (Shell.activeTab === "tracklist" || Shell.activeTab === "cover" || Shell.activeTab === "bio") {
         window.Repaint();
@@ -1124,9 +1140,20 @@ function on_playlist_item_ensure_visible(playlistIndex, playlistItemIndex) {
 }
 
 function on_metadb_changed(handle_list, fromhook) {
-    CoverView.updateTrack(null);
-    TracklistView.rebuild(false);
-    window.Repaint();
+    if (Shell._metadbTimer !== null) {
+        clearTimeout(Shell._metadbTimer);
+    }
+    Shell._metadbTimer = setTimeout(() => {
+        Shell._metadbTimer = null;
+        CoverView.updateTrack(null);
+        if (Shell.activeTab === "tracklist") {
+            TracklistView.rebuild(false);
+            window.Repaint();
+        } else {
+            TracklistView.markDirty();
+            if (Shell.activeTab === "cover") window.Repaint();
+        }
+    }, 150);
 }
 
 function on_library_items_added(handle_list) {
@@ -1164,6 +1191,11 @@ function on_drag_drop(action, x, y, mask) {
 }
 
 function on_script_unload() {
+    if (Shell._metadbTimer !== null) {
+        clearTimeout(Shell._metadbTimer);
+        Shell._metadbTimer = null;
+    }
+    WindowGuard.stop();
     TracklistView._stopScrollAnim();
     Fonts.dispose();
     SkinImages.dispose();
