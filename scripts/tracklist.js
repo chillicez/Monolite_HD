@@ -63,7 +63,8 @@ const TracklistView = {
         "$if2(%date%,)'||~||'" +
         "$if2(%genre%,)'||~||'" +
         "$if2(%codec%,)'||~||'" +
-        "$if2(%rating%,0)"
+        "$if2(%rating%,0)'||~||'" +
+        "$ifgreater(%recorded_play_count%,0,%recorded_play_count%,$ifgreater(%lastfm_play_count%,0,%lastfm_play_count%,$ifgreater(%play_count%,0,%play_count%,0)))"
     ),
 
     init() {
@@ -320,6 +321,7 @@ const TracklistView = {
             const genre = (parts[12] || "").trim();
             const codec = (parts[13] || "").trim();
             const rating = parseInt(parts[14], 10) || 0;
+            const playCount = parseInt(parts[15], 10) || 0;
 
             // Normalize parent directory (strip trailing \CD1, \Disc 2, etc.) for albums missing %album artist%
             const normDir = dirPath.replace(/[\\\/](cd|disc|disk)\s*0*\d+$/i, "").toLowerCase();
@@ -376,7 +378,8 @@ const TracklistView = {
                 showTrackArtist: false, // Finalized after group artists are collected
                 lengthStr: lengthStr,
                 lengthSec: lengthSec,
-                rating: rating
+                rating: rating,
+                playCount: playCount
             });
         }
 
@@ -755,9 +758,31 @@ const TracklistView = {
             gr.GdiDrawText(trk.lengthStr, fRow, titleCol, durX, y, durW, h, DT_RV);
         }
 
+        // Playcount rounded pill badge to the left of duration (when playCount > 0)
+        let rightLimitX = durX;
+        if (trk.playCount > 0) {
+            const fCnt = Fonts.get(10, 0);
+            const cntStr = String(trk.playCount);
+            const pillW = Math.max(S(22), gr.CalcTextWidth(cntStr, fCnt) + S(12));
+            const pillH = S(16);
+            const pillX = durX - pillW - S(10);
+            const pillY = Math.round(y + (h - pillH) / 2);
+            const pillBg = isPlaying
+                ? RGBA(255, 255, 255, 36)
+                : (isSelected ? RGBA(255, 255, 255, 48) : (isHover ? RGBA(0, 0, 0, 22) : RGBA(0, 0, 0, 14)));
+            const pillFg = isPlaying
+                ? COL.playSubText
+                : (isSelected ? COL.selText : COL.grpSub);
+            const rx = Math.max(1, Math.min(S(3), Math.floor(pillW / 2)));
+            const ry = Math.max(1, Math.min(S(3), Math.floor(pillH / 2)));
+            gr.FillRoundRect(pillX, pillY, pillW, pillH, rx, ry, pillBg);
+            gr.GdiDrawText(cntStr, fCnt, pillFg, pillX, pillY, pillW, pillH, DT_CV);
+            rightLimitX = pillX;
+        }
+
         // Track Title + Conditional Per-Track Artist Suffix
         const titleX = x + S(80);
-        const availW = Math.max(S(30), durX - titleX - S(8));
+        const availW = Math.max(S(30), rightLimitX - titleX - S(8));
         const dtClip = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
 
         if (trk._tw === undefined) trk._tw = gr.CalcTextWidth(trk.title, fRow);
@@ -887,7 +912,7 @@ const TracklistView = {
                 const bot = Math.min(this.y + this.h, sy + vr.h);
                 if (bot <= top) return; // Not visible in viewport
                 const cw = this._contentW();
-                const repW = Math.min(cw, S(170));
+                const repW = Math.min(cw, S(220));
                 const repX = this.x + cw - repW;
                 window.RepaintRect(repX, top, repW, bot - top);
                 return;
