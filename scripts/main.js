@@ -1263,6 +1263,7 @@ function on_script_unload() {
     }
     WindowGuard.stop();
     BiographyView.dispose();
+    TracklistView._saveCollapsedState();
     TracklistView._stopScrollAnim();
     TracklistView._resetMarquee();
     Fonts.dispose();

@@ -28,6 +28,9 @@ const TracklistView = {
     scrollTimer: null,
 
     collapsedMap: {}, // groupKey -> boolean
+    COLLAPSED_MAP_PROP: "MonoLite.TracklistCollapsedMap",
+    COLLAPSE_DEFAULT_PROP: "MonoLite.TracklistDefaultCollapsed",
+    defaultCollapsed: false,
     AUTO_COLLAPSE_PROP: "MonoLite.AutoCollapseGroups",
     autoCollapse: !!window.GetProperty("MonoLite.AutoCollapseGroups", false),
     _lastPlayingGroupKey: "",
@@ -72,8 +75,44 @@ const TracklistView = {
     ),
 
     init() {
+        this._loadCollapsedState();
         this.updateMetrics();
         this.rebuild(true);
+    },
+
+    _loadCollapsedState() {
+        this.defaultCollapsed = !!window.GetProperty(this.COLLAPSE_DEFAULT_PROP, false);
+        this.collapsedMap = {};
+        try {
+            const raw = window.GetProperty(this.COLLAPSED_MAP_PROP, "{}");
+            if (typeof raw === "string" && raw.trim()) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                    this.collapsedMap = parsed;
+                }
+            }
+        } catch (e) {
+            this.collapsedMap = {};
+        }
+    },
+
+    _saveCollapsedState() {
+        try {
+            const compact = {};
+            const keys = Object.keys(this.collapsedMap);
+            let count = 0;
+            for (let i = 0; i < keys.length; i++) {
+                const k = keys[i];
+                const v = !!this.collapsedMap[k];
+                if (v !== this.defaultCollapsed) {
+                    compact[k] = v;
+                    count++;
+                    if (count >= 500) break;
+                }
+            }
+            window.SetProperty(this.COLLAPSE_DEFAULT_PROP, this.defaultCollapsed);
+            window.SetProperty(this.COLLAPSED_MAP_PROP, JSON.stringify(compact));
+        } catch (e) {}
     },
 
     updateMetrics() {
@@ -138,10 +177,12 @@ const TracklistView = {
     },
 
     collapseAll(collapsed) {
+        this.defaultCollapsed = !!collapsed;
+        this.collapsedMap = {};
         for (let i = 0; i < this.groups.length; i++) {
-            this.collapsedMap[this.groups[i].key] = collapsed;
-            this.groups[i].collapsed = collapsed;
+            this.groups[i].collapsed = this.defaultCollapsed;
         }
+        this._saveCollapsedState();
         this.relayoutVirtualRows();
         window.Repaint();
     },
@@ -358,7 +399,7 @@ const TracklistView = {
                     discSet: new Set(),
                     hasDiscSub: false,
                     maxTotalDiscs: 1,
-                    collapsed: !!this.collapsedMap[groupKey]
+                    collapsed: (groupKey in this.collapsedMap) ? !!this.collapsedMap[groupKey] : this.defaultCollapsed
                 };
                 this.groups.push(curGroup);
             }
@@ -962,12 +1003,14 @@ const TracklistView = {
     },
 
     // --- Scrolling & Focus Sync ---
-    scrollToPlaylistIndex(plIndex) {
+    scrollToPlaylistIndex(plIndex, center = false) {
         for (let i = 0; i < this.vrows.length; i++) {
             const vr = this.vrows[i];
             if (vr.type === "track" && vr.track.plIndex === plIndex) {
                 let target = this.targetScrollY;
-                if (vr.y < this.scrollY) {
+                if (center) {
+                    target = vr.y - Math.max(0, Math.round((this.h - vr.h) / 2));
+                } else if (vr.y < this.scrollY) {
                     target = vr.y - this.rowH;
                 } else if (vr.y + vr.h > this.scrollY + this.h) {
                     target = vr.y + vr.h - this.h + this.rowH;
@@ -978,6 +1021,36 @@ const TracklistView = {
                 return;
             }
         }
+    },
+
+    jumpToPlayingTrack() {
+        if (!fb.IsPlaying) return;
+        const loc = plman.GetPlayingItemLocation();
+        if (!loc || !loc.IsValid) return;
+
+        if (loc.PlaylistIndex !== plman.ActivePlaylist) {
+            plman.ActivePlaylist = loc.PlaylistIndex;
+            this.rebuild(false);
+        }
+
+        let needRelayout = false;
+        for (let g = 0; g < this.groups.length; g++) {
+            const grp = this.groups[g];
+            if (loc.PlaylistItemIndex >= grp.startPlIndex && loc.PlaylistItemIndex <= grp.endPlIndex) {
+                if (grp.collapsed) {
+                    grp.collapsed = false;
+                    this.collapsedMap[grp.key] = false;
+                    this._saveCollapsedState();
+                    needRelayout = true;
+                }
+                break;
+            }
+        }
+        if (needRelayout) {
+            this.relayoutVirtualRows();
+        }
+        this.scrollToPlaylistIndex(loc.PlaylistItemIndex, true);
+        window.RepaintRect(this.x, this.y, this.w, this.h);
     },
 
     hasAnyCollapsed() {
@@ -1031,9 +1104,13 @@ const TracklistView = {
                 this.collapsedMap[newGrp.key] = false;
                 changed = true;
             }
-            if (changed) this.relayoutVirtualRows();
+            if (changed) {
+                this._saveCollapsedState();
+                this.relayoutVirtualRows();
+            }
             this.scrollToPlaylistIndex(loc.PlaylistItemIndex);
         } else if (changed) {
+            this._saveCollapsedState();
             this.relayoutVirtualRows();
             window.RepaintRect(this.x, this.y, this.w, this.h);
         }
@@ -1187,6 +1264,7 @@ const TracklistView = {
             if (x >= this.x + innerW - S(64)) {
                 vr.group.collapsed = !vr.group.collapsed;
                 this.collapsedMap[vr.group.key] = vr.group.collapsed;
+                this._saveCollapsedState();
                 this.relayoutVirtualRows();
                 window.RepaintRect(this.x, this.y, this.w, this.h);
                 return;
@@ -1246,6 +1324,7 @@ const TracklistView = {
             if (this._hitTestArtist(rIdx, x, y)) return;
             vr.group.collapsed = !vr.group.collapsed;
             this.collapsedMap[vr.group.key] = vr.group.collapsed;
+            this._saveCollapsedState();
             this.relayoutVirtualRows();
             window.RepaintRect(this.x, this.y, this.w, this.h);
         } else if (vr.type === "disc") {
@@ -1286,10 +1365,10 @@ const TracklistView = {
 
         const menu = window.CreatePopupMenu();
         const cmm = fb.CreateContextMenuManager();
+        const playingLoc = fb.IsPlaying ? plman.GetPlayingItemLocation() : null;
+        const canJumpPlaying = !!(playingLoc && playingLoc.IsValid);
 
-        if (hasSel) {
-            menu.AppendMenuItem(MF_STRING, 2, "Remove from Playlist");
-        }
+        menu.AppendMenuItem(canJumpPlaying ? MF_STRING : (MF_STRING | MF_GRAYED), 2, "Jump to Playing Track");
         menu.AppendMenuItem(this.autoCollapse ? (MF_STRING | MF_CHECKED) : MF_STRING, 3, "Auto Expand/Collapse Playing Group");
 
         if (hasSel) {
@@ -1299,9 +1378,8 @@ const TracklistView = {
         }
 
         const ret = menu.TrackPopupMenu(x, y);
-        if (ret === 2 && hasSel) {
-            plman.UndoBackup(plIdx);
-            plman.RemovePlaylistSelection(plIdx, false);
+        if (ret === 2 && canJumpPlaying) {
+            this.jumpToPlayingTrack();
         } else if (ret === 3) {
             this.autoCollapse = !this.autoCollapse;
             window.SetProperty(this.AUTO_COLLAPSE_PROP, this.autoCollapse);

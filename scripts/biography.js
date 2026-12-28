@@ -302,13 +302,52 @@ const BiographyView = {
         return name.replace(/[\\\/:*?"<>|]/g, "_").trim();
     },
 
+    _findFallbackArtistImage(artist, excludeDir = "") {
+        if (!artist) return null;
+        const safe = this._sanitizeFilename(artist);
+        if (!safe) return null;
+        const firstChar = safe.charAt(0).toLowerCase();
+        const normExclude = (excludeDir || "").toLowerCase();
+
+        const roots = [this.localCacheDir];
+        if (this.legacyCacheDir && this.legacyCacheDir !== this.localCacheDir) {
+            roots.push(this.legacyCacheDir);
+        }
+        const subDirs = ["wikipedia_zh", "wikipedia_ja", "wikipedia_en", "lastfm", ""];
+        const exts = [".jpg", ".jpeg", ".png", ".webp"];
+
+        for (let r = 0; r < roots.length; r++) {
+            const root = roots[r];
+            if (!root) continue;
+            for (let s = 0; s < subDirs.length; s++) {
+                const dir = subDirs[s] ? `${root}${subDirs[s]}\\` : root;
+                if (normExclude && dir.toLowerCase() === normExclude) continue;
+                for (let e = 0; e < exts.length; e++) {
+                    const p = `${dir}${safe}${exts[e]}`;
+                    try {
+                        if (utils.IsFile(p)) {
+                            const im = gdi.Image(p);
+                            if (im && im.Width > 0) return im;
+                        }
+                    } catch (err) {}
+                }
+            }
+        }
+
+        const wilbBase = fb.ProfilePath + "cache\\biography\\biography-cache\\";
+        return this._findWilbArtistImage(wilbBase, firstChar, safe);
+    },
+
     _readOwnCache(dir, safe, label) {
         const txt = `${dir}${safe}.txt`;
         if (utils.IsFile(txt)) {
             const raw = this._cleanBioText(utils.ReadTextFile(txt, 65001));
             if (raw) {
                 const imgPath = `${dir}${safe}.jpg`;
-                const img = utils.IsFile(imgPath) ? gdi.Image(imgPath) : null;
+                let img = utils.IsFile(imgPath) ? gdi.Image(imgPath) : null;
+                if (!img) {
+                    img = this._findFallbackArtistImage(safe, dir);
+                }
                 let meta = null;
                 const metaPath = `${dir}${safe}.meta.json`;
                 if (utils.IsFile(metaPath)) {
@@ -605,9 +644,21 @@ const BiographyView = {
     },
 
     async _downloadArtistImage(imgUrl, dir, artist, token) {
-        if (!this._isSafeHttpUrl(imgUrl) || typeof http === "undefined" || typeof http.DownloadAsync !== "function") return null;
         const safe = this._sanitizeFilename(artist);
         const dest = `${dir}${safe}.jpg`;
+        const fallbackLocal = () => {
+            try {
+                if (utils.IsFile(dest)) {
+                    const im = gdi.Image(dest);
+                    if (im && im.Width > 0) return im;
+                }
+            } catch (e) {}
+            return this._findFallbackArtistImage(artist, dir);
+        };
+
+        if (!this._isSafeHttpUrl(imgUrl) || typeof http === "undefined" || typeof http.DownloadAsync !== "function") {
+            return fallbackLocal();
+        }
         const tmpDest = `${dir}${safe}.jpg.tmp`;
         this._deleteFileSafe(tmpDest);
         try {
@@ -621,7 +672,7 @@ const BiographyView = {
                 task = http.DownloadAsync(imgUrl, tmpDest);
             }
             await task.Result;
-            if (token !== this._loadToken || artist !== this.currentArtist) {
+            if (this._isStale(artist, token)) {
                 this._deleteFileSafe(tmpDest);
                 return null;
             }
@@ -641,7 +692,7 @@ const BiographyView = {
         } catch (e) {
             this._deleteFileSafe(tmpDest);
         }
-        return utils.IsFile(dest) ? gdi.Image(dest) : null;
+        return fallbackLocal();
     },
 
     _isStale(artist, token) {
@@ -915,7 +966,7 @@ const BiographyView = {
         if (!this._isStale(artist, token)) {
             const mbRes = await this._fetchMusicBrainzMeta(artist, token, "", "", tagMbid);
             if (!this._isStale(artist, token) && mbRes.text) {
-                this._applyResult(mbRes.text, "MusicBrainz", null, mbRes.mbUrl, "");
+                this._applyResult(mbRes.text, "MusicBrainz", this._findFallbackArtistImage(artist), mbRes.mbUrl, "");
                 return;
             }
             this.loading = false;

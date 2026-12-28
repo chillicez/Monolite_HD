@@ -32,7 +32,6 @@
 | **JSplitter** | `foo_uie_jsplitter` | **必需** | 根容器与脚本引擎（随主题附带 `components\foo_uie_jsplitter_4.4.8.fb2k-component`） |
 | **ESLyric** | `foo_uie_eslyric` | **推荐** | 提供 `lyrics` 标签页原生歌词显示；未装时显示提示页 |
 | **Quick Search Toolbar** | `foo_quicksearch` | **推荐** | 提供侧栏顶部实时搜索框；未装时回退为弹窗搜索按钮 |
-| **UI Wizard** | `foo_ui_wizard` | **推荐** | 辅助窗口边框与最小尺寸控制；未装时自动使用 JSplitter 内置接口 |
 | **Playback Statistics** | `foo_playcount` | **推荐** | 提供 `%rating%` 星级评分与 `%play_count%` 基础播放次数 |
 | **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | 提供 `%recorded_play_count%` 与 `%lastfm_play_count%`，用于在 Tracklist 单行显示曲目播放次数微标 |
 | **Run services** | `foo_run` | **推荐** | 在 Tracklist 右键菜单中启用自定义外部工具/网页服务 |
@@ -84,6 +83,10 @@ include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
 - **ESLyric 浅色协调推荐**：在 ESLyric `Panel Options` 中将字体设为 `Microsoft YaHei UI 15pt`，高亮色 `#2D3E0C`、普通色 `#5B6472`、背景设为 `Image` 并开启 `Blend (85%)` + `Blur (70%)`。
 - **贴图显示空白**：确认 `%APPDATA%\foobar2000-v2\mono_lite_HD\scripts\common.js` 与 `images\play.png` 路径完整；如需从其他路径加载，可在 JSplitter `Panel properties...` 中设置 `MonoLite.RootPath`。
 - **窗口无标题栏或无法缩放**：点击顶栏菜单 `≡` → `Restore Native Title Bar & Resizing`；若曾用过无边框主题，可在 `Preferences → UI Wizard` 将 Frame style 设为 `Default`。
+- **程序标题栏显示播放时间与曲目全长**：打开 `File → Preferences → Display → Columns UI → Main`，在 **Main window title format script** 中填入：
+  ```text
+  $if(%isplaying%,[%artist% - ]%title%[  '('%playback_time%[ / %length%]')']  -  foobar2000,foobar2000)
+  ```
 
 ---
 
