@@ -36,6 +36,17 @@ const TracklistView = {
     anchorPlIndex: -1,
     _dirty: false,
 
+    // Playing-row horizontal marquee state (ping-pong scroll when title + artist overflows)
+    _marqueeKey: "",
+    _marqueeBmp: null,
+    _marqueeTextW: 0,
+    _marqueeOverflow: 0,
+    _marqueeOffset: 0,
+    _marqueeDir: 1,
+    _marqueePause: 25,
+    _marqueeTimer: null,
+    _marqueeRect: null,
+
     // Batch TitleFormat evaluator (single C++ pass using printable literal delimiter '||~||')
     tfBatch: fb.TitleFormat(
         "$if2(%album artist%,)'||~||'" +
@@ -68,12 +79,13 @@ const TracklistView = {
     },
 
     onDpiChanged() {
+        this._resetMarquee();
         this.updateMetrics();
         ArtCache.clearThumbs();
         // Clear cached text width measurements when DPI changes
         for (let i = 0; i < this.vrows.length; i++) {
             const vr = this.vrows[i];
-            if (vr.type === "track") vr.track._tw = undefined;
+            if (vr.type === "track") { vr.track._tw = undefined; vr.track._aw = undefined; }
             if (vr.type === "disc") { vr._lw = undefined; vr._sw = undefined; }
         }
         this.relayoutVirtualRows();
@@ -137,8 +149,138 @@ const TracklistView = {
         this._dirty = true;
     },
 
+    _stopMarquee() {
+        if (this._marqueeTimer !== null) {
+            clearInterval(this._marqueeTimer);
+            this._marqueeTimer = null;
+        }
+    },
+
+    _resetMarquee() {
+        this._stopMarquee();
+        this._marqueeKey = "";
+        this._marqueeBmp = null;
+        this._marqueeTextW = 0;
+        this._marqueeOverflow = 0;
+        this._marqueeOffset = 0;
+        this._marqueeDir = 1;
+        this._marqueePause = 25;
+        this._marqueeRect = null;
+    },
+
+    _startMarquee() {
+        if (this._marqueeTimer !== null || fb.IsPaused || !fb.IsPlaying) return;
+        this._marqueeTimer = setInterval(() => {
+            if (!fb.IsPlaying || fb.IsPaused || (typeof Shell !== "undefined" && Shell.activeTab !== "tracklist") || this._marqueeOverflow <= 0) {
+                this._stopMarquee();
+                return;
+            }
+            const plIdx = plman.ActivePlaylist;
+            const loc = plman.GetPlayingItemLocation();
+            if (!loc || !loc.IsValid || loc.PlaylistIndex !== plIdx) {
+                this._stopMarquee();
+                return;
+            }
+            // Verify playing row is currently visible in viewport
+            let visTop = 0, visBot = 0;
+            for (let i = 0; i < this.vrows.length; i++) {
+                const vr = this.vrows[i];
+                if (vr.type === "track" && vr.track.plIndex === loc.PlaylistItemIndex) {
+                    const sy = Math.round(this.y + vr.y - this.scrollY);
+                    visTop = Math.max(this.y, sy);
+                    visBot = Math.min(this.y + this.h, sy + vr.h);
+                    break;
+                }
+            }
+            if (visBot <= visTop) {
+                this._stopMarquee();
+                return;
+            }
+
+            if (this._marqueePause > 0) {
+                this._marqueePause--;
+                return;
+            }
+            const step = Math.max(1, Math.round(DPI.scale * 0.85)); // Gentle slow scroll
+            this._marqueeOffset += this._marqueeDir * step;
+            if (this._marqueeOffset >= this._marqueeOverflow) {
+                this._marqueeOffset = this._marqueeOverflow;
+                this._marqueeDir = -1;
+                this._marqueePause = 30; // ~1.5s pause at right end
+            } else if (this._marqueeOffset <= 0) {
+                this._marqueeOffset = 0;
+                this._marqueeDir = 1;
+                this._marqueePause = 30; // ~1.5s pause at left end
+            }
+            if (this._marqueeRect) {
+                window.RepaintRect(this._marqueeRect.x, visTop, this._marqueeRect.w, visBot - visTop);
+            } else {
+                window.RepaintRect(this.x, visTop, this._contentW(), visBot - visTop);
+            }
+        }, 50);
+    },
+
+    _ensureMarqueeBmp(trk, fRow, titleW, suffix, totalW, h) {
+        const key = `${trk.plIndex}|${trk.title}|${suffix}|${h}|${DPI.scale}`;
+        if (this._marqueeKey === key && this._marqueeBmp) return this._marqueeBmp;
+        this._marqueeKey = key;
+        this._marqueeOffset = 0;
+        this._marqueeDir = 1;
+        this._marqueePause = 30;
+        this._marqueeTextW = totalW;
+
+        const bmpW = Math.max(1, Math.ceil(totalW + S(4)));
+        const bmpH = Math.max(1, Math.round(h));
+        let bmp = null;
+        try {
+            bmp = gdi.CreateImage(bmpW, bmpH);
+            const g = bmp.GetGraphics();
+            fillGradV(g, 0, 0, bmpW, bmpH, COL.playGradTop, COL.playGradBot);
+            g.SetTextRenderingHint(5);
+            const dtClip = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+            g.GdiDrawText(trk.title, fRow, COL.playText, 0, 0, titleW + S(4), bmpH, dtClip);
+            if (suffix) {
+                g.GdiDrawText(suffix, fRow, COL.playSubText, titleW, 0, bmpW - titleW, bmpH, dtClip);
+            }
+            bmp.ReleaseGraphics(g);
+        } catch (e) {
+            bmp = null;
+        }
+        this._marqueeBmp = bmp;
+        return bmp;
+    },
+
+    // Horizontal fade-out mask over right edge of truncated text (left -> right: alpha 0 -> 255)
+    _paintRightFade(gr, x, y, w, h, rgbCol) {
+        const iw = Math.round(w);
+        if (iw <= 0 || h <= 0) return;
+        const r = (rgbCol >>> 16) & 0xff, g = (rgbCol >>> 8) & 0xff, b = rgbCol & 0xff;
+        const step = Math.max(1, S1(2));
+        for (let dx = 0; dx < iw; dx += step) {
+            const bw = Math.min(step, iw - dx);
+            const t = (dx + bw * 0.5) / iw;
+            const a = Math.min(255, Math.round(t * t * 255));
+            gr.FillSolidRect(Math.round(x + dx), Math.round(y), bw, Math.round(h), (a << 24) | (r << 16) | (g << 8) | b);
+        }
+    },
+
+    // Horizontal fade-in mask over left edge of scrolled marquee text (left -> right: alpha 255 -> 0)
+    _paintLeftFade(gr, x, y, w, h, rgbCol) {
+        const iw = Math.round(w);
+        if (iw <= 0 || h <= 0) return;
+        const r = (rgbCol >>> 16) & 0xff, g = (rgbCol >>> 8) & 0xff, b = rgbCol & 0xff;
+        const step = Math.max(1, S1(2));
+        for (let dx = 0; dx < iw; dx += step) {
+            const bw = Math.min(step, iw - dx);
+            const t = 1 - (dx + bw * 0.5) / iw;
+            const a = Math.min(255, Math.round(t * t * 255));
+            gr.FillSolidRect(Math.round(x + dx), Math.round(y), bw, Math.round(h), (a << 24) | (r << 16) | (g << 8) | b);
+        }
+    },
+
     rebuild(resetScroll = false) {
         this._dirty = false;
+        this._resetMarquee();
         this.updateMetrics();
         this.groups = [];
         const plIdx = plman.ActivePlaylist;
@@ -593,29 +735,76 @@ const TracklistView = {
         gr.GdiDrawText(trk.trackNum, fRow, numCol, x + S(28), y, S(36), h, DT_CV);
         gr.FillSolidRect(x + S(68), y + S(5), S1(1), h - S(10), divCol);
 
-        // Right-aligned Track Length
-        const durW = S(64);
-        const durX = x + this._contentW() - durW - S(14);
-        gr.GdiDrawText(trk.lengthStr, fRow, titleCol, durX, y, durW, h, DT_RV);
-
-        // Track Title + Conditional Per-Track Artist Suffix (Requirement #2)
-        const titleX = x + S(80);
-        const availW = Math.max(S(30), durX - titleX - S(10));
-
-        if (!trk.showTrackArtist) {
-            gr.GdiDrawText(trk.title, fRow, titleCol, titleX, y, availW, h, DT_LV);
-        } else {
-            if (trk._tw === undefined) trk._tw = gr.CalcTextWidth(trk.title, fRow);
-            const titleW = trk._tw;
-            if (titleW >= availW - S(35)) {
-                // Narrow window: draw combined string so end_ellipsis clips gracefully
-                gr.GdiDrawText(`${trk.title}  \u00B7  ${trk.artist}`, fRow, titleCol, titleX, y, availW, h, DT_LV);
-            } else {
-                gr.GdiDrawText(trk.title, fRow, titleCol, titleX, y, titleW + S(2), h, DT_LV);
-                const suffix = `  \u00B7  ${trk.artist}`;
-                const sufX = titleX + titleW;
-                gr.GdiDrawText(suffix, fRow, subArtistCol, sufX, y, availW - titleW, h, DT_LV);
+        // Right-aligned Track Length ("elapsed | total" on the playing row)
+        const rightEdge = x + this._contentW() - S(14);
+        let durX = rightEdge - S(64);
+        if (isPlaying) {
+            const elapsedStr = formatTime(fb.PlaybackTime);
+            const totalSuffix = trk.lengthStr ? ` | ${trk.lengthStr}` : "";
+            const totalW = totalSuffix ? gr.CalcTextWidth(totalSuffix, fRow) : 0;
+            const elapsedW = gr.CalcTextWidth(elapsedStr, fRow);
+            const fullTimeW = elapsedW + totalW;
+            durX = rightEdge - fullTimeW - S(6);
+            if (totalSuffix) {
+                gr.GdiDrawText(totalSuffix, fRow, subArtistCol, rightEdge - totalW, y, totalW + S(2), h, DT_RV);
             }
+            gr.GdiDrawText(elapsedStr, fRow, titleCol, rightEdge - fullTimeW, y, elapsedW + S(2), h, DT_RV);
+        } else {
+            const durW = S(64);
+            durX = rightEdge - durW;
+            gr.GdiDrawText(trk.lengthStr, fRow, titleCol, durX, y, durW, h, DT_RV);
+        }
+
+        // Track Title + Conditional Per-Track Artist Suffix
+        const titleX = x + S(80);
+        const availW = Math.max(S(30), durX - titleX - S(8));
+        const dtClip = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+
+        if (trk._tw === undefined) trk._tw = gr.CalcTextWidth(trk.title, fRow);
+        const titleW = trk._tw;
+        const suffix = trk.showTrackArtist ? `  \u00B7  ${trk.artist}` : "";
+        if (suffix && trk._aw === undefined) trk._aw = gr.CalcTextWidth(suffix, fRow);
+        const suffixW = suffix ? trk._aw : 0;
+        const totalTextW = titleW + suffixW;
+
+        if (totalTextW <= availW) {
+            // Fits completely: draw normally
+            if (isPlaying) {
+                this._marqueeOverflow = 0;
+                this._stopMarquee();
+            }
+            gr.GdiDrawText(trk.title, fRow, titleCol, titleX, y, titleW + S(2), h, dtClip);
+            if (suffix) {
+                gr.GdiDrawText(suffix, fRow, subArtistCol, titleX + titleW, y, availW - titleW, h, dtClip);
+            }
+        } else if (isPlaying) {
+            // Playing row overflow: slow left-right marquee using clipped offscreen strip
+            const overflow = Math.ceil(totalTextW - availW);
+            this._marqueeOverflow = overflow;
+            this._marqueeRect = { x: titleX, w: availW };
+            const bmp = this._ensureMarqueeBmp(trk, fRow, titleW, suffix, totalTextW, h);
+            if (this._marqueeOffset > overflow) this._marqueeOffset = overflow;
+            if (bmp) {
+                const off = Math.max(0, Math.min(overflow, Math.round(this._marqueeOffset)));
+                const srcW = Math.min(availW, bmp.Width - off);
+                gr.DrawImage(bmp, titleX, y, srcW, h, off, 0, srcW, h, 0, 255);
+                const fadeCol = RGB(70, 72, 74);
+                const fadeW = Math.min(S(18), Math.floor(availW * 0.25));
+                if (off > 0) this._paintLeftFade(gr, titleX, y, fadeW, h, fadeCol);
+                if (off < overflow) this._paintRightFade(gr, titleX + availW - fadeW, y, fadeW, h, fadeCol);
+            } else {
+                gr.GdiDrawText(trk.title + suffix, fRow, titleCol, titleX, y, availW, h, DT_LV);
+            }
+            if (!fb.IsPaused) this._startMarquee();
+        } else {
+            // Non-playing row overflow: clip cleanly and fade out into background before duration
+            gr.GdiDrawText(trk.title, fRow, titleCol, titleX, y, Math.min(titleW + S(2), availW), h, dtClip);
+            if (suffix && titleW < availW) {
+                gr.GdiDrawText(suffix, fRow, subArtistCol, titleX + titleW, y, availW - titleW, h, dtClip);
+            }
+            const fadeW = Math.min(S(24), Math.floor(availW * 0.35));
+            const fadeBg = isSelected ? RGB(150, 174, 54) : (isHover ? RGB(245, 247, 236) : COL.white);
+            this._paintRightFade(gr, titleX + availW - fadeW, y, fadeW, h, fadeBg);
         }
     },
 
@@ -662,6 +851,7 @@ const TracklistView = {
     },
 
     onPlaybackNewTrack(metadb) {
+        this._resetMarquee();
         if (!fb.CursorFollowPlayback) return;
         const plIdx = plman.ActivePlaylist;
         const loc = plman.GetPlayingItemLocation();
@@ -682,7 +872,32 @@ const TracklistView = {
         }
     },
 
-    onPlaybackStop() {},
+    repaintPlayingTime() {
+        if (!fb.IsPlaying || this.w <= 0 || this.h <= 0 || this.vrows.length === 0) return;
+        const plIdx = plman.ActivePlaylist;
+        const loc = plman.GetPlayingItemLocation();
+        if (!loc || !loc.IsValid || loc.PlaylistIndex !== plIdx) return;
+
+        const targetIdx = loc.PlaylistItemIndex;
+        for (let i = 0; i < this.vrows.length; i++) {
+            const vr = this.vrows[i];
+            if (vr.type === "track" && vr.track.plIndex === targetIdx) {
+                const sy = Math.round(this.y + vr.y - this.scrollY);
+                const top = Math.max(this.y, sy);
+                const bot = Math.min(this.y + this.h, sy + vr.h);
+                if (bot <= top) return; // Not visible in viewport
+                const cw = this._contentW();
+                const repW = Math.min(cw, S(170));
+                const repX = this.x + cw - repW;
+                window.RepaintRect(repX, top, repW, bot - top);
+                return;
+            }
+        }
+    },
+
+    onPlaybackStop() {
+        this._resetMarquee();
+    },
 
     _repaintVRow(idx) {
         if (idx < 0 || idx >= this.vrows.length) return;

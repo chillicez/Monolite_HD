@@ -106,10 +106,24 @@ const BiographyView = {
         this.lastWrapW = 0;
     },
 
-    // Called from main.js when Biography tab is hidden, avoiding background network I/O
+    // Called from main.js when Biography tab is hidden; auto-preloaded after 10s playback
     setPendingTrack(metadb) {
         this._pendingTrack = metadb || null;
         this._hasPending = true;
+    },
+
+    preloadPending() {
+        if (!this._hasPending) return;
+        const m = this._pendingTrack || (fb.IsPlaying ? fb.GetNowPlaying() : null);
+        this._hasPending = false;
+        this._pendingTrack = null;
+        if (m) this.onTrackChanged(m, false);
+    },
+
+    _repaintIfVisible() {
+        if (typeof Shell === "undefined" || Shell.activeTab === "bio") {
+            window.Repaint();
+        }
     },
 
     ensureLoaded() {
@@ -226,7 +240,7 @@ const BiographyView = {
             this.artistImg = cached.image;
             this.loading = false;
             this._setParagraphs(this.bioText);
-            window.Repaint();
+            this._repaintIfVisible();
             return;
         }
 
@@ -236,7 +250,7 @@ const BiographyView = {
             this.bioSource = "Local Cache";
             this.bioText = `No local biography cache found for "${artist}".\n\nCurrent source is set to "Local Cache Only". Right-click -> Biography Source to switch to Wikipedia or Last.fm.`;
             this._setParagraphs(this.bioText);
-            window.Repaint();
+            this._repaintIfVisible();
             return;
         }
 
@@ -245,7 +259,7 @@ const BiographyView = {
         this.bioSource = "Online";
         this.loading = true;
         this._setParagraphs(this.bioText);
-        window.Repaint();
+        this._repaintIfVisible();
         this._fetchBySource(artist, src, token);
     },
 
@@ -584,7 +598,7 @@ const BiographyView = {
         this.artistImg = image || null;
         this.loading = false;
         this._setParagraphs(this.bioText);
-        window.Repaint();
+        this._repaintIfVisible();
     },
 
     _fetchBySource(artist, src, token) {
@@ -826,7 +840,7 @@ const BiographyView = {
         this.mbUrl = "";
         this.bioText = `No biography article found on Wikipedia (${lang.toUpperCase()}) for "${artist}".\n\nRight-click -> Biography Source to try another language or Last.fm, or click "Refresh Biography Online" to retry.`;
         this._setParagraphs(this.bioText);
-        window.Repaint();
+        this._repaintIfVisible();
     },
 
     async _fetchWikipediaChain(artist, langs, token) {
@@ -856,7 +870,7 @@ const BiographyView = {
             this.mbUrl = "";
             this.bioText = `No biography article found on Wikipedia (ZH/JA/EN) for "${artist}".\n\nRight-click -> "Refresh Biography Online" to retry, or switch Biography Source to Last.fm.`;
             this._setParagraphs(this.bioText);
-            window.Repaint();
+            this._repaintIfVisible();
         }
     },
 
@@ -949,7 +963,7 @@ const BiographyView = {
         msg += "\n\nSuggestions:\n• Right-click -> \"Set Last.fm API Key...\" to enter your own key (https://www.last.fm/api/account/create)\n• Or right-click -> \"Biography Source\" to switch to Wikipedia (ZH/JA/EN).";
         this.bioText = msg;
         this._setParagraphs(this.bioText);
-        window.Repaint();
+        this._repaintIfVisible();
     },
 
     // --- Text layout --------------------------------------------------------

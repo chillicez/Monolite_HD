@@ -69,7 +69,7 @@ const Shell = {
     fallbackPlHover: -1,
     fallbackPlScroll: 0,
 
-    tooltip: window.CreateTooltip("Microsoft YaHei UI", 12),
+    tooltip: null,
 
     // Child panel discovery (matches JSplitter child panels by Name or Text)
     childAliases: {
@@ -82,9 +82,24 @@ const Shell = {
     _childPanelCache: {},
     _metadbTimer: null,
 
+    initTooltip() {
+        try {
+            if (this.tooltip) {
+                this.tooltip.Deactivate();
+                this.tooltip.Text = "";
+            }
+        } catch (e) {}
+        try {
+            this.tooltip = window.CreateTooltip(Fonts.uiName || "Microsoft YaHei UI", Math.max(10, S(12)));
+        } catch (e) {
+            this.tooltip = null;
+        }
+    },
+
     init() {
         DPI.detect();
         Fonts.init();
+        this.initTooltip();
         SkinImages.init(MOON_ROOT);
         WindowGuard.start();
         TracklistView.init();
@@ -956,6 +971,7 @@ const Shell = {
         if (ret >= 100 && ret < 100 + zooms.length) {
             DPI.setZoom(zooms[ret - 100]);
             Fonts.init();
+            this.initTooltip();
             SkinImages.clearResized();
             TracklistView.onDpiChanged();
             BiographyView.onDpiChanged();
@@ -1070,6 +1086,7 @@ function on_playback_stop(reason) {
 }
 
 function on_playback_pause(state) {
+    if (state) TracklistView._stopMarquee();
     window.RepaintRect(0, Shell.wh - Shell.botH, Shell.ww, Shell.botH);
     if (Shell.activeTab === "tracklist") window.RepaintRect(Shell.viewport.x, Shell.viewport.y, Shell.viewport.w, Shell.viewport.h);
 }
@@ -1078,10 +1095,19 @@ function on_playback_time(time) {
     if (!Shell.dragSeek && Shell.wh > 0) {
         window.RepaintRect(Shell.seekRect.x - S(8), Shell.wh - Shell.botH, Shell.seekRect.w + S(16), Shell.botH);
     }
+    if (Shell.activeTab === "tracklist") {
+        TracklistView.repaintPlayingTime();
+    }
+    if (time >= 10 && BiographyView._hasPending && !Shell.findChildPanel("bio")) {
+        BiographyView.preloadPending();
+    }
 }
 
 function on_playback_seek(time) {
     window.RepaintRect(0, Shell.wh - Shell.botH, Shell.ww, Shell.botH);
+    if (Shell.activeTab === "tracklist") {
+        TracklistView.repaintPlayingTime();
+    }
 }
 
 function on_volume_change(val) {
@@ -1212,6 +1238,7 @@ function on_script_unload() {
     }
     WindowGuard.stop();
     TracklistView._stopScrollAnim();
+    TracklistView._resetMarquee();
     Fonts.dispose();
     SkinImages.dispose();
     ArtCache.clear();
