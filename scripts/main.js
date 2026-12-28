@@ -1,0 +1,1174 @@
+﻿"use strict";
+
+// ============================================================================
+// MonoLite HD (4K x64) - Root JSplitter Container & Chrome Controller
+// Architecture 1: JSplitter v4.4.8 x64 hosting native foo_quicksearch x64,
+// Columns UI Playlist Switcher, and ESLyric x64 alongside 4K JS Views.
+// ============================================================================
+
+window.DefineScript("MonoLite HD", {
+    author: "MonoLite HD x64 Port (Original Skin by Fanco86 & Sparanoid)",
+    version: "2.0.0",
+    features: { drag_n_drop: true }
+});
+
+function resolveMonoLiteRoot() {
+    const custom = window.GetProperty("MonoLite.RootPath", "");
+    const candidates = [];
+    if (custom) candidates.push(custom.endsWith("\\") ? custom : custom + "\\");
+    candidates.push(fb.ProfilePath + "mono_lite_HD\\");
+    candidates.push(fb.ProfilePath + "skin\\mono_lite_HD\\");
+    candidates.push(fb.FoobarPath + "mono_lite_HD\\");
+    candidates.push(fb.FoobarPath + "skin\\mono_lite_HD\\");
+    candidates.push("e:\\AI\\gemini\\fubar_moon-lite\\mono_lite_HD\\");
+
+    for (let i = 0; i < candidates.length; i++) {
+        const p = candidates[i];
+        try {
+            if (utils.IsFile(p + "scripts\\common.js") && utils.IsFile(p + "images\\play.png")) {
+                return p;
+            }
+        } catch (e) {}
+    }
+    return fb.ProfilePath + "mono_lite_HD\\";
+}
+
+const MOON_ROOT = resolveMonoLiteRoot();
+
+include(MOON_ROOT + "scripts\\common.js");
+include(MOON_ROOT + "scripts\\window.js");
+include(MOON_ROOT + "scripts\\cover.js");
+include(MOON_ROOT + "scripts\\tracklist.js");
+include(MOON_ROOT + "scripts\\biography.js");
+include(MOON_ROOT + "scripts\\library.js");
+
+// --- Shell State & Child Panel Controller ---
+const Shell = {
+    ww: 0,
+    wh: 0,
+    topH: 30,
+    botH: 36,
+    sideW: 230,
+
+    activeTab: window.GetProperty("MonoLite.ActiveTab", "tracklist"), // tracklist | library | bio | lyrics | cover
+    sidebarOpen: window.GetProperty("MonoLite.SidebarOpen", false),
+
+    hoverId: null,
+    downId: null,
+    dragSeek: false,
+    dragSeekRatio: 0,
+    dragVol: false,
+
+    topButtons: [],
+    botButtons: [],
+    seekRect: { x: 0, y: 0, w: 0, h: 0 },
+    volRect: { x: 0, y: 0, w: 0, h: 0 },
+    pboRect: { x: 0, y: 0, w: 0, h: 0 },
+    viewport: { x: 0, y: 0, w: 0, h: 0 },
+    sidebarRect: { x: 0, y: 0, w: 0, h: 0 },
+    fallbackPlHover: -1,
+    fallbackPlScroll: 0,
+
+    tooltip: window.CreateTooltip("Microsoft YaHei UI", 12),
+
+    // Child panel discovery (matches JSplitter child panels by Name or Text)
+    childAliases: {
+        quicksearch: ["quick search toolbar", "quick search", "quicksearch"],
+        playlists: ["playlist switcher", "playlists", "playlist manager"],
+        lyrics: ["eslyric", "lyric show 3", "lyrics"],
+        library: ["library tree", "album list", "sql tree"],
+        bio: ["biography", "biography view"]
+    },
+
+    init() {
+        DPI.detect();
+        Fonts.init();
+        SkinImages.init(MOON_ROOT);
+        WindowGuard.start();
+        TracklistView.init();
+        BiographyView.init(MOON_ROOT);
+        LibraryView.init();
+        CoverView.updateTrack();
+        this.lockAllChildPanels();
+        // Warm up the Cover tab's pre-scaled layers in the background so the first
+        // switch to Cover is instant (no resize hitch / black gap).
+        if (typeof window.SetTimeout === "function") {
+            window.SetTimeout(() => {
+                try { CoverView.updateTrack(); CoverView.prepare(); } catch (e) {}
+            }, 1500);
+        }
+    },
+
+    onWindowGuardUpdated() {
+        window.Repaint();
+    },
+
+    findChildPanel(role) {
+        if (typeof window.GetPanelCount !== "function") return null;
+        const targets = this.childAliases[role] || [];
+        const count = window.GetPanelCount();
+        for (let i = 0; i < count; i++) {
+            try {
+                const p = window.GetPanelByIndex(i);
+                if (!p) continue;
+                const n = (p.Name || "").trim().toLowerCase();
+                const t = (p.Text || "").trim().toLowerCase();
+                for (let j = 0; j < targets.length; j++) {
+                    if (n === targets[j] || t === targets[j] || n.indexOf(targets[j]) >= 0) {
+                        return p;
+                    }
+                }
+            } catch (e) {}
+        }
+        return null;
+    },
+
+    lockAllChildPanels() {
+        if (typeof window.GetPanelCount !== "function") return;
+        const count = window.GetPanelCount();
+        for (let i = 0; i < count; i++) {
+            try {
+                const p = window.GetPanelByIndex(i);
+                if (p) {
+                    p.ShowCaption = false;
+                    p.Locked = true;
+                }
+            } catch (e) {}
+        }
+    },
+
+    layout() {
+        this.ww = window.Width;
+        this.wh = window.Height;
+        if (this.ww <= 0 || this.wh <= 0) return;
+
+        this.topH = S(30);
+        this.botH = S(36);
+        this.sideW = Math.min(Math.max(S(150), Math.round(this.ww * 0.30)), S(280));
+
+        const contentY = this.topH;
+        const contentH = Math.max(0, this.wh - this.topH - this.botH);
+        const sideOffset = this.sidebarOpen ? this.sideW : 0;
+        const contentX = sideOffset;
+        const contentW = Math.max(0, this.ww - sideOffset);
+
+        this.viewport = { x: contentX, y: contentY, w: contentW, h: contentH };
+        this.sidebarRect = { x: 0, y: contentY, w: sideOffset, h: contentH };
+
+        // Responsive Top Bar layout (fits smoothly even below 1/4 of a 4K screen!)
+        const rightToolsW = S(84);
+        const leftStart = S(30);
+        const availTabsW = Math.max(S(100), this.ww - leftStart - rightToolsW);
+        const tabGap = this.ww < S(470) ? S(2) : S(6);
+        const tabW = Math.min(S(64), Math.max(S(20), Math.floor((availTabsW - tabGap * 4) / 5)));
+        const tabH = Math.min(S(24), Math.max(S(16), Math.round(tabW * (24 / 64))));
+        // Browser-tab geometry: top corners rounded, bottom edge flush on the 2px top-bar separator
+        const tabY = this.topH - S1(1) - tabH;
+
+        this.topButtons = [
+            {
+                id: "sidebar",
+                x: S(4), y: this.topH - S1(1) - S(24), w: S(24), h: S(24),
+                tip: "Toggle Playlist & Quick Search Sidebar",
+                getImg: () => SkinImages.getResized(this.sidebarOpen ? "list_toggle_on.png" : "list_toggle.png", S(24), S(24)),
+                onClick: () => this.toggleSidebar()
+            },
+            {
+                id: "tab_tracklist",
+                x: leftStart, y: tabY, w: tabW, h: tabH,
+                tip: "Tracklist",
+                getImg: (hov) => SkinImages.getResized(this.activeTab === "tracklist" ? "tracklist_on.png" : (hov ? "tracklist_h.png" : "tracklist.png"), tabW, tabH),
+                onClick: () => this.switchTab("tracklist")
+            },
+            {
+                id: "tab_library",
+                x: leftStart + (tabW + tabGap) * 1, y: tabY, w: tabW, h: tabH,
+                tip: "Media Library",
+                getImg: (hov) => SkinImages.getResized(this.activeTab === "library" ? "library_on.png" : (hov ? "library_h.png" : "library.png"), tabW, tabH),
+                onClick: () => this.switchTab("library")
+            },
+            {
+                id: "tab_bio",
+                x: leftStart + (tabW + tabGap) * 2, y: tabY, w: tabW, h: tabH,
+                tip: "Artist Biography",
+                getImg: (hov) => SkinImages.getResized(this.activeTab === "bio" ? "bio_on.png" : (hov ? "bio_h.png" : "bio.png"), tabW, tabH),
+                onClick: () => this.switchTab("bio")
+            },
+            {
+                id: "tab_lyrics",
+                x: leftStart + (tabW + tabGap) * 3, y: tabY, w: tabW, h: tabH,
+                tip: "Lyrics (ESLyric)",
+                getImg: (hov) => SkinImages.getResized(this.activeTab === "lyrics" ? "lyrics_on.png" : (hov ? "lyrics_h.png" : "lyrics.png"), tabW, tabH),
+                onClick: () => this.switchTab("lyrics")
+            },
+            {
+                id: "tab_cover",
+                x: leftStart + (tabW + tabGap) * 4, y: tabY, w: tabW, h: tabH,
+                tip: "Large CD Cover",
+                getImg: (hov) => SkinImages.getResized(this.activeTab === "cover" ? "cover_on.png" : (hov ? "cover_h.png" : "cover.png"), tabW, tabH),
+                onClick: () => this.switchTab("cover")
+            },
+            {
+                id: "btn_menu",
+                x: this.ww - S(52), y: S(6), w: S(20), h: S(18),
+                tip: "MonoLite HD Settings & foobar2000 Menu",
+                getImg: () => SkinImages.getResized("menu.png", S(20), S(18)),
+                onClick: (bx, by) => this.showSettingsMenu(bx, by + S(18))
+            },
+            {
+                id: "btn_collapse",
+                x: this.ww - S(26), y: S(6), w: S(20), h: S(18),
+                tip: () => TracklistView.isAllCollapsed() ? "Expand All Album Groups" : "Collapse All Album Groups",
+                getImg: () => SkinImages.getResized(TracklistView.isAllCollapsed() ? "expand.png" : "collapse.png", S(20), S(18)),
+                onClick: () => {
+                    if (this.activeTab !== "tracklist") this.switchTab("tracklist");
+                    TracklistView.collapseAll(!TracklistView.isAllCollapsed());
+                    window.Repaint();
+                }
+            }
+        ];
+
+        // Responsive Bottom Bar Buttons & Sliders
+        const byTop = this.wh - this.botH;
+        const compactBot = this.ww < S(360);
+        const btnGap = compactBot ? S(26) : S(30);
+        const playLeft = compactBot ? S(8) : S(12);
+        // Transport buttons: identical size and vertically centred in the bottom bar
+        const trH = S(23);
+        const trY = byTop + Math.round((this.botH - trH) / 2);
+
+        this.botButtons = [
+            {
+                id: "btn_prev",
+                x: playLeft, y: trY, w: S(26), h: trH,
+                tip: "Previous",
+                getImg: (hov) => SkinImages.getResized(hov ? "prev_h.png" : "prev.png", S(26), trH),
+                onClick: () => fb.Prev()
+            },
+            {
+                id: "btn_play",
+                x: playLeft + btnGap, y: trY, w: S(26), h: trH,
+                tip: "Play or Pause",
+                getImg: (hov) => {
+                    const showPlay = !fb.IsPlaying || fb.IsPaused;
+                    const name = showPlay ? (hov ? "play_h.png" : "play.png") : (hov ? "pause_h.png" : "pause.png");
+                    return SkinImages.getResized(name, S(26), trH);
+                },
+                onClick: () => fb.PlayOrPause()
+            },
+            {
+                id: "btn_next",
+                x: playLeft + btnGap * 2, y: trY, w: S(26), h: trH,
+                tip: "Next",
+                getImg: (hov) => SkinImages.getResized(hov ? "next_h.png" : "next.png", S(26), trH),
+                onClick: () => fb.Next()
+            },
+            {
+                id: "btn_pref",
+                x: this.ww - S(62), y: this.wh - S(25), w: S(14), h: S(14),
+                tip: "Preferences",
+                getImg: () => SkinImages.getResized("pref.png", S(14), S(14)),
+                onClick: () => fb.RunMainMenuCommand("File/Preferences")
+            }
+        ];
+
+        this.div1X = playLeft + btnGap * 3 + S(4);
+        const volW = compactBot ? Math.max(S(38), Math.round(this.ww * 0.16)) : S(76);
+        this.volRect = {
+            x: this.div1X + S(10),
+            y: byTop + S(8),
+            w: volW,
+            h: S(20)
+        };
+        this.div2X = this.volRect.x + this.volRect.w + S(10);
+        this.div3X = this.ww - S(72);
+
+        const seekX = this.div2X + S(10);
+        const seekRight = this.div3X - S(10);
+        this.seekRect = {
+            x: seekX,
+            y: byTop + S(8),
+            w: Math.max(S(24), seekRight - seekX),
+            h: S(20)
+        };
+
+        this.pboRect = {
+            x: this.ww - S(38),
+            y: this.wh - S(28),
+            w: S(30),
+            h: S(20)
+        };
+
+        // Update built-in JS Views' bounds
+        TracklistView.setBounds(contentX, contentY, contentW, contentH);
+        CoverView.setBounds(contentX, contentY, contentW, contentH);
+        BiographyView.setBounds(contentX, contentY, contentW, contentH);
+        LibraryView.setBounds(contentX, contentY, contentW, contentH);
+
+        // Position Native C++ Child Panels inside JSplitter
+        this.syncChildPanels();
+    },
+
+    syncChildPanels() {
+        this.lockAllChildPanels();
+        const contentY = this.viewport.y;
+        const contentH = this.viewport.h;
+        const contentX = this.viewport.x;
+        const contentW = this.viewport.w;
+
+        // 1. Left Popup Sidebar: Quick Search Toolbar + Playlist Switcher
+        const pQS = this.findChildPanel("quicksearch");
+        const pPL = this.findChildPanel("playlists");
+        const qsH = S(26); // Quick Search Toolbar: at least one track row tall (TracklistView.rowH = S(26)), scales with DPI / font zoom
+
+        if (this.sidebarOpen && contentH > qsH) {
+            const lw = S1(1);
+            if (pQS) {
+                pQS.Move(S(2), contentY + S(2), Math.max(0, this.sideW - S(2) - lw - S(1)), qsH, false);
+                pQS.Show(true);
+            }
+            if (pPL) {
+                const topOffset = pQS ? (S(2) + qsH + S(1)) : S(2);
+                pPL.Move(0, contentY + topOffset, Math.max(0, this.sideW - lw), Math.max(0, contentH - topOffset), false);
+                pPL.Show(true);
+            }
+        } else {
+            if (pQS) pQS.Show(false);
+            if (pPL) pPL.Show(false);
+        }
+
+        // 2. Lyrics Child Panel (ESLyric x64)
+        const pLyrics = this.findChildPanel("lyrics");
+        if (pLyrics) {
+            if (this.activeTab === "lyrics" && contentW > 0 && contentH > 0) {
+                pLyrics.Move(contentX, contentY, contentW, contentH, false);
+                pLyrics.Show(true);
+            } else {
+                pLyrics.Show(false);
+            }
+        }
+
+        // 3. Optional External Library / Biography Child Panels (if user mounted CUI Album List etc.)
+        const pLib = this.findChildPanel("library");
+        if (pLib) {
+            if (this.activeTab === "library" && contentW > 0 && contentH > 0) {
+                pLib.Move(contentX, contentY, contentW, contentH, false);
+                pLib.Show(true);
+            } else {
+                pLib.Show(false);
+            }
+        }
+
+        const pBio = this.findChildPanel("bio");
+        if (pBio) {
+            if (this.activeTab === "bio" && contentW > 0 && contentH > 0) {
+                pBio.Move(contentX, contentY, contentW, contentH, false);
+                pBio.Show(true);
+            } else {
+                pBio.Show(false);
+            }
+        }
+    },
+
+    toggleSidebar() {
+        this.sidebarOpen = !this.sidebarOpen;
+        window.SetProperty("MonoLite.SidebarOpen", this.sidebarOpen);
+        this.layout();
+        window.Repaint();
+    },
+
+    switchTab(tab) {
+        if (this.activeTab === tab) return;
+        this.activeTab = tab;
+        window.SetProperty("MonoLite.ActiveTab", tab);
+        // Pre-scale Cover layers BEFORE native child panels (ESLyric etc.) are hidden,
+        // so the first Cover paint is a 1:1 blit and never exposes the black host gap.
+        if (tab === "cover") CoverView.prepare();
+        this.syncChildPanels();
+        if (tab === "bio") BiographyView.ensureLoaded();
+        if (tab === "library") LibraryView.ensureLoaded();
+        window.Repaint();
+    },
+
+    paint(gr, rx, ry, rw, rh) {
+        if (this.ww <= 0 || this.wh <= 0) return;
+        const hasDirty = typeof ry === "number" && typeof rh === "number" && rh > 0;
+        const dirtyTop = hasDirty ? ry : 0;
+        const dirtyBot = hasDirty ? (ry + rh) : this.wh;
+
+        gr.SetTextRenderingHint(5);
+
+        // 1. Main Content Viewport (only when dirty rect intersects viewport)
+        if (!hasDirty || (dirtyBot > this.topH && dirtyTop < this.wh - this.botH)) {
+            this.paintActiveContentView(gr);
+            if (this.sidebarOpen) {
+                this.paintSidebar(gr);
+            }
+        }
+
+        // 2. Top Toolbar Chrome (skip during smooth Tracklist scroll frames!)
+        if (!hasDirty || dirtyTop < this.topH) {
+            this.paintTopBar(gr);
+        }
+
+        // 3. Bottom Transport, Volume & Seekbar Chrome (skip during smooth Tracklist scroll frames!)
+        if (!hasDirty || dirtyBot > this.wh - this.botH) {
+            this.paintBottomBar(gr);
+        }
+    },
+
+    paintActiveContentView(gr) {
+        const vp = this.viewport;
+        if (vp.w <= 0 || vp.h <= 0) return;
+
+        if (this.activeTab === "tracklist") {
+            TracklistView.paint(gr);
+        } else if (this.activeTab === "cover") {
+            CoverView.paint(gr);
+        } else if (this.activeTab === "bio") {
+            if (!this.findChildPanel("bio")) {
+                BiographyView.paint(gr);
+            }
+        } else if (this.activeTab === "library") {
+            if (!this.findChildPanel("library")) {
+                LibraryView.paint(gr);
+            }
+        } else if (this.activeTab === "lyrics") {
+            if (!this.findChildPanel("lyrics")) {
+                this.paintLyricsSetupHint(gr, vp);
+            }
+        }
+    },
+
+    paintLyricsSetupHint(gr, vp) {
+        gr.FillSolidRect(vp.x, vp.y, vp.w, vp.h, COL.bg);
+        const fTitle = Fonts.get(16, 1);
+        const fSub = Fonts.get(12, 0);
+        const cy = vp.y + Math.round(vp.h * 0.42);
+        gr.GdiDrawText("ESLyric (x64) 面板待挂载", fTitle, COL.grpTitle, vp.x + S(20), cy, vp.w - S(40), S(30), DT_CV);
+        gr.GdiDrawText("请在 Columns UI -> Layout 中向本 JSplitter 容器添加子面板「ESLyric」，即可在此处自动嵌入原生歌词面板。", fSub, COL.grpSub, vp.x + S(20), cy + S(34), vp.w - S(40), S(28), DT_CV);
+    },
+
+    paintSidebar(gr) {
+        const sb = this.sidebarRect;
+        const lw = S1(1);
+        gr.FillSolidRect(sb.x, sb.y, sb.w, sb.h, COL.sideBg);
+        // 2px top highlight + 2px right vertical border matching original MonoLite PSS
+        gr.FillSolidRect(sb.x, sb.y, sb.w, lw, COL.white);
+        gr.FillSolidRect(sb.x + sb.w - lw, sb.y, lw, sb.h, COL.sideBorder);
+
+        const hasQS = !!this.findChildPanel("quicksearch");
+        const hasPL = !!this.findChildPanel("playlists");
+
+        let listTop = sb.y + S(32);
+        if (!hasQS) {
+            // Clickable fallback search button that opens Quick Search / Library Search
+            const qx = sb.x + S(6), qy = sb.y + S(4), qw = sb.w - S(13), qh = S(24);
+            gr.FillRoundRect(qx, qy, qw, qh, S(4), S(4), COL.white);
+            gr.DrawRoundRect(qx, qy, qw, qh, S(4), S(4), 1, COL.sideBorder);
+            gr.GdiDrawText("搜索曲库 (点击或挂载 Quick Search)", Fonts.get(11, 0), COL.grpSub, qx + S(8), qy, qw - S(12), qh, DT_LV);
+        }
+
+        if (!hasPL) {
+            // Built-in interactive Playlist Switcher fallback via plman
+            const rowH = S(26);
+            const count = plman.PlaylistCount;
+            const active = plman.ActivePlaylist;
+            const playing = fb.IsPlaying ? plman.PlayingPlaylist : -1;
+            const fNorm = Fonts.get(12, 0);
+            const fBold = Fonts.get(12, 1);
+
+            gr.SetTextRenderingHint(5);
+            for (let i = 0; i < count; i++) {
+                const ry = listTop + i * rowH - this.fallbackPlScroll;
+                if (ry + rowH < listTop || ry > sb.y + sb.h) continue;
+
+                const isAct = i === active;
+                const isHov = i === this.fallbackPlHover;
+                if (isAct) {
+                    fillGradV(gr, sb.x, ry, sb.w - 1, rowH, COL.selGradTop, COL.selGradBot);
+                } else if (isHov) {
+                    gr.FillSolidRect(sb.x, ry, sb.w - 1, rowH, COL.rowHover);
+                }
+
+                const name = plman.GetPlaylistName(i);
+                const cnt = plman.PlaylistItemCount(i);
+                const prefix = (i === playing) ? "\u25B6 " : "";
+                const tc = isAct ? COL.white : COL.rowText;
+                const cc = isAct ? COL.selSubText : COL.grpSub;
+
+                gr.GdiDrawText(prefix + name, isAct ? fBold : fNorm, tc, sb.x + S(10), ry, sb.w - S(52), rowH, DT_LV);
+                gr.GdiDrawText("" + cnt, fNorm, cc, sb.x + sb.w - S(44), ry, S(34), rowH, DT_RV);
+            }
+        }
+    },
+
+    paintTopBar(gr) {
+        // MonoLite Top Bar subtle silver gradient + 2px bottom border (180,180,180)
+        const h = this.topH;
+        const lw = S1(1);
+        const splitY = Math.round(h * 0.66);
+        gr.FillSolidRect(0, 0, this.ww, splitY, COL.topBgTop);
+        fillGradV(gr, 0, splitY, this.ww, h - splitY, COL.topBgTop, COL.topBgBot);
+        gr.FillSolidRect(0, h - lw, this.ww, lw, COL.topBorder);
+
+        gr.SetInterpolationMode(1); // 1:1 pre-scaled bitmap blit
+        for (let i = 0; i < this.topButtons.length; i++) {
+            const b = this.topButtons[i];
+            const img = b.getImg(this.hoverId === b.id);
+            drawImg(gr, img, b.x, b.y, b.w, b.h, 255);
+        }
+    },
+
+    paintBottomBar(gr) {
+        const y0 = this.wh - this.botH;
+        const h = this.botH;
+
+        // MonoLite Bottom Bar charcoal background + 20px top sheen gradient
+        gr.FillSolidRect(0, y0, this.ww, h, COL.botBg);
+        fillGradV(gr, 0, y0, this.ww, Math.round(h * 0.56), COL.botGradTop, COL.botBg);
+
+        gr.SetInterpolationMode(1); // 1:1 pre-scaled bitmap blit
+        // Transport & Pref Buttons
+        for (let i = 0; i < this.botButtons.length; i++) {
+            const b = this.botButtons[i];
+            const img = b.getImg(this.hoverId === b.id);
+            drawImg(gr, img, b.x, b.y, b.w, b.h, 255);
+        }
+
+        // 3 Vertical Dividers (splitter.png 4x HD)
+        const sw = S1(1), sh = S(24), sy = this.wh - S(30);
+        const splitImg = SkinImages.getResized("splitter.png", sw, sh);
+        drawImg(gr, splitImg, this.div1X, sy, sw, sh, 255);
+        drawImg(gr, splitImg, this.div2X, sy, sw, sh, 255);
+        drawImg(gr, splitImg, this.div3X, sy, sw, sh, 255);
+
+        const bgImg = SkinImages.get("sb_bg.png") || SkinImages.get("sb_bg.bmp");
+        const trackH = S1(4);
+        const fillH = S1(2);
+        const knobSz = S(10);
+        const knobImg = SkinImages.getResized("sb_knob.png", knobSz, knobSz);
+
+        // Volume Slider
+        const vr = this.volRect;
+        if (vr.w > S(20)) {
+            const vRatio = vol2pos(fb.Volume);
+            const vx = Math.round(vr.x + vRatio * (vr.w - knobSz));
+            const vyTrack = Math.round(vr.y + (vr.h - trackH) / 2);
+            const vyKnob = Math.round(vr.y + (vr.h - knobSz) / 2);
+
+            drawImg(gr, bgImg, vr.x, vyTrack, vr.w, trackH, 255);
+            if (vx - vr.x > 0) {
+                gr.FillSolidRect(vr.x, vyTrack + Math.floor((trackH - fillH) / 2), vx - vr.x + Math.round(knobSz / 2), fillH, COL.botFillBar);
+            }
+            drawImg(gr, knobImg, vx, vyKnob, knobSz, knobSz, 255);
+        }
+
+        // Seekbar Slider
+        const sr = this.seekRect;
+        if (sr.w > S(30)) {
+            const len = fb.PlaybackLength;
+            let sRatio = 0;
+            if (len > 0) {
+                sRatio = this.dragSeek ? this.dragSeekRatio : Math.max(0, Math.min(1, fb.PlaybackTime / len));
+            }
+            const sx = Math.round(sr.x + sRatio * (sr.w - knobSz));
+            const syTrack = Math.round(sr.y + (sr.h - trackH) / 2);
+            const syKnob = Math.round(sr.y + (sr.h - knobSz) / 2);
+
+            drawImg(gr, bgImg, sr.x, syTrack, sr.w, trackH, 255);
+            if (len > 0 && sx - sr.x >= 0) {
+                gr.FillSolidRect(sr.x, syTrack + Math.floor((trackH - fillH) / 2), sx - sr.x + Math.round(knobSz / 2), fillH, COL.botFillBar);
+                drawImg(gr, knobImg, sx, syKnob, knobSz, knobSz, 255);
+            } else {
+                drawImg(gr, knobImg, sr.x, syKnob, knobSz, knobSz, 160);
+            }
+        }
+
+        // Playback Order Selector (pbo_0..6.png + pbo_dropdown.png)
+        const pr = this.pboRect;
+        const pbo = plman.PlaybackOrder;
+        const pboIcon = SkinImages.get(`pbo_${pbo}.png`) || SkinImages.get("pbo_0.png");
+        const pboDrop = SkinImages.get("pbo_dropdown.png");
+        drawImg(gr, pboIcon, pr.x + S(1), pr.y + S(3), S(19), S(14), 255);
+        drawImg(gr, pboDrop, pr.x + pr.w - S(6), pr.y + S(8), S(5), S(5), 255);
+    },
+
+    // --- Hit Testing & Input Dispatch ---
+    _inRect(x, y, r) {
+        return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    },
+
+    _findButton(x, y) {
+        for (let i = 0; i < this.topButtons.length; i++) {
+            if (this._inRect(x, y, this.topButtons[i])) return this.topButtons[i];
+        }
+        for (let i = 0; i < this.botButtons.length; i++) {
+            if (this._inRect(x, y, this.botButtons[i])) return this.botButtons[i];
+        }
+        return null;
+    },
+
+    _setTip(text) {
+        if (!this.tooltip) return;
+        if (text) {
+            if (this.tooltip.Text !== text) {
+                this.tooltip.Text = text;
+                this.tooltip.Activate();
+            }
+        } else {
+            this.tooltip.Deactivate();
+            this.tooltip.Text = "";
+        }
+    },
+
+    onMouseMove(x, y, mask) {
+        // Active slider dragging
+        if (this.dragSeek) {
+            this.dragSeekRatio = Math.max(0, Math.min(1, (x - this.seekRect.x) / Math.max(1, this.seekRect.w)));
+            if (fb.PlaybackLength > 0) {
+                this._setTip(`${formatTime(this.dragSeekRatio * fb.PlaybackLength)} / ${formatTime(fb.PlaybackLength)}`);
+            }
+            window.RepaintRect(0, this.wh - this.botH, this.ww, this.botH);
+            return;
+        }
+        if (this.dragVol) {
+            const ratio = Math.max(0, Math.min(1, (x - this.volRect.x) / Math.max(1, this.volRect.w)));
+            fb.Volume = pos2vol(ratio);
+            this._setTip(`Volume: ${fb.Volume.toFixed(1)} dB`);
+            window.RepaintRect(0, this.wh - this.botH, this.ww, this.botH);
+            return;
+        }
+
+        // Top / Bottom Chrome Buttons
+        const btn = this._findButton(x, y);
+        const newHover = btn ? btn.id : (this._inRect(x, y, this.pboRect) ? "pbo" : null);
+
+        if (newHover !== this.hoverId) {
+            this.hoverId = newHover;
+            window.SetCursor(newHover ? IDC_HAND : IDC_ARROW);
+            this._setTip(btn ? (typeof btn.tip === "function" ? btn.tip() : btn.tip) : (newHover === "pbo" ? "Playback Order" : ""));
+            window.RepaintRect(0, 0, this.ww, this.topH);
+            window.RepaintRect(0, this.wh - this.botH, this.ww, this.botH);
+        }
+
+        if (newHover) return;
+
+        // Sliders hover tooltip
+        if (this._inRect(x, y, this.seekRect)) {
+            window.SetCursor(IDC_HAND);
+            if (fb.PlaybackLength > 0) {
+                const r = Math.max(0, Math.min(1, (x - this.seekRect.x) / Math.max(1, this.seekRect.w)));
+                this._setTip(`${formatTime(r * fb.PlaybackLength)} (${formatTime(fb.PlaybackTime)} / ${formatTime(fb.PlaybackLength)})`);
+            }
+            return;
+        }
+        if (this._inRect(x, y, this.volRect)) {
+            window.SetCursor(IDC_HAND);
+            this._setTip(`Volume: ${fb.Volume.toFixed(1)} dB`);
+            return;
+        }
+
+        this._setTip("");
+        window.SetCursor(IDC_ARROW);
+
+        // Fallback Sidebar hover
+        if (this.sidebarOpen && this._inRect(x, y, this.sidebarRect) && !this.findChildPanel("playlists")) {
+            const listTop = this.sidebarRect.y + S(32);
+            const idx = y >= listTop ? Math.floor((y - listTop + this.fallbackPlScroll) / S(26)) : -1;
+            const validIdx = (idx >= 0 && idx < plman.PlaylistCount) ? idx : -1;
+            if (validIdx !== this.fallbackPlHover) {
+                this.fallbackPlHover = validIdx;
+                window.RepaintRect(this.sidebarRect.x, this.sidebarRect.y, this.sidebarRect.w, this.sidebarRect.h);
+            }
+            return;
+        }
+
+        // Delegate to active JS content view
+        if (this._inRect(x, y, this.viewport)) {
+            if (this.activeTab === "tracklist") TracklistView.onMouseMove(x, y, mask);
+            else if (this.activeTab === "bio" && !this.findChildPanel("bio")) BiographyView.onMouseMove(x, y, mask);
+            else if (this.activeTab === "library" && !this.findChildPanel("library")) LibraryView.onMouseMove(x, y, mask);
+        }
+    },
+
+    onMouseLDown(x, y, mask) {
+        const btn = this._findButton(x, y);
+        if (btn) {
+            this.downId = btn.id;
+            return;
+        }
+        // If the native title bar could not be restored, allow dragging the window by the empty top bar
+        if (y >= 0 && y < this.topH && WindowGuard.beginMove()) {
+            return;
+        }
+        if (this._inRect(x, y, this.pboRect)) {
+            this.showPlaybackOrderMenu(this.pboRect.x, this.wh - this.botH);
+            return;
+        }
+        if (this._inRect(x, y, this.seekRect)) {
+            this.dragSeek = true;
+            this.dragSeekRatio = Math.max(0, Math.min(1, (x - this.seekRect.x) / Math.max(1, this.seekRect.w)));
+            window.RepaintRect(0, this.wh - this.botH, this.ww, this.botH);
+            return;
+        }
+        if (this._inRect(x, y, this.volRect)) {
+            this.dragVol = true;
+            const ratio = Math.max(0, Math.min(1, (x - this.volRect.x) / Math.max(1, this.volRect.w)));
+            fb.Volume = pos2vol(ratio);
+            window.RepaintRect(0, this.wh - this.botH, this.ww, this.botH);
+            return;
+        }
+
+        // Fallback sidebar click
+        if (this.sidebarOpen && this._inRect(x, y, this.sidebarRect)) {
+            if (!this.findChildPanel("quicksearch") && y < this.sidebarRect.y + S(30)) {
+                this.runFallbackQuickSearch();
+                return;
+            }
+            if (!this.findChildPanel("playlists")) {
+                const listTop = this.sidebarRect.y + S(32);
+                const idx = Math.floor((y - listTop + this.fallbackPlScroll) / S(26));
+                if (idx >= 0 && idx < plman.PlaylistCount) {
+                    plman.ActivePlaylist = idx;
+                    if (this.activeTab !== "tracklist") this.switchTab("tracklist");
+                    window.Repaint();
+                }
+                return;
+            }
+        }
+
+        // Content Views
+        if (this._inRect(x, y, this.viewport)) {
+            if (this.activeTab === "tracklist") TracklistView.onMouseLDown(x, y, mask);
+            else if (this.activeTab === "bio" && !this.findChildPanel("bio")) BiographyView.onMouseLDown(x, y, mask);
+            else if (this.activeTab === "library" && !this.findChildPanel("library")) LibraryView.onMouseLDown(x, y, mask);
+        }
+    },
+
+    onMouseLUp(x, y, mask) {
+        if (this.dragSeek) {
+            this.dragSeek = false;
+            if (fb.PlaybackLength > 0) {
+                fb.PlaybackTime = fb.PlaybackLength * this.dragSeekRatio;
+            }
+            this._setTip("");
+            window.RepaintRect(0, this.wh - this.botH, this.ww, this.botH);
+            return;
+        }
+        if (this.dragVol) {
+            this.dragVol = false;
+            this._setTip("");
+            return;
+        }
+        if (this.downId) {
+            const btn = this._findButton(x, y);
+            const pressed = this.downId;
+            this.downId = null;
+            if (btn && btn.id === pressed && btn.onClick) {
+                btn.onClick(btn.x, btn.y);
+            }
+            return;
+        }
+
+        if (this._inRect(x, y, this.viewport)) {
+            if (this.activeTab === "tracklist") TracklistView.onMouseLUp(x, y, mask);
+            else if (this.activeTab === "cover") CoverView.onMouseLUp(x, y, mask);
+            else if (this.activeTab === "bio" && !this.findChildPanel("bio")) BiographyView.onMouseLUp(x, y, mask);
+            else if (this.activeTab === "library" && !this.findChildPanel("library")) LibraryView.onMouseLUp(x, y, mask);
+        }
+    },
+
+    onMouseLDblClk(x, y, mask) {
+        if (this._inRect(x, y, this.viewport)) {
+            if (this.activeTab === "tracklist") TracklistView.onMouseLDblClk(x, y, mask);
+            else if (this.activeTab === "library" && !this.findChildPanel("library")) LibraryView.onMouseLDblClk(x, y, mask);
+        }
+    },
+
+    onMouseRUp(x, y, mask) {
+        if (y <= this.topH || y >= this.wh - this.botH) {
+            this.showThemeSettingsMenu(x, y);
+            return true;
+        }
+        if (this._inRect(x, y, this.viewport)) {
+            if (this.activeTab === "tracklist") return TracklistView.onMouseRUp(x, y, mask);
+            if (this.activeTab === "cover") {
+                this.showCoverMenu(x, y);
+                return true;
+            }
+            if (this.activeTab === "bio" && !this.findChildPanel("bio")) return BiographyView.onMouseRUp(x, y, mask);
+            if (this.activeTab === "library" && !this.findChildPanel("library")) return LibraryView.onMouseRUp(x, y, mask);
+        }
+        return false;
+    },
+
+    onMouseWheel(step, x, y) {
+        // Bottom bar wheel: adjust volume or seek
+        if (y >= this.wh - this.botH) {
+            if (this._inRect(x, y, this.seekRect) && fb.IsPlaying && fb.PlaybackLength > 0) {
+                fb.PlaybackTime = Math.max(0, Math.min(fb.PlaybackLength, fb.PlaybackTime + step * 5));
+            } else {
+                if (step > 0) fb.VolumeUp();
+                else fb.VolumeDown();
+            }
+            return;
+        }
+        if (this.sidebarOpen && this._inRect(x, y, this.sidebarRect) && !this.findChildPanel("playlists")) {
+            const maxScroll = Math.max(0, plman.PlaylistCount * S(26) - (this.sidebarRect.h - S(34)));
+            this.fallbackPlScroll = Math.max(0, Math.min(maxScroll, this.fallbackPlScroll - step * S(52)));
+            window.RepaintRect(this.sidebarRect.x, this.sidebarRect.y, this.sidebarRect.w, this.sidebarRect.h);
+            return;
+        }
+        if (this.activeTab === "tracklist") TracklistView.onMouseWheel(step);
+        else if (this.activeTab === "bio" && !this.findChildPanel("bio")) BiographyView.onMouseWheel(step);
+        else if (this.activeTab === "library" && !this.findChildPanel("library")) LibraryView.onMouseWheel(step);
+    },
+
+    runFallbackQuickSearch() {
+        try {
+            const q = utils.InputBox(window.ID, "输入搜索词或 foobar2000 查询语法（例如艺人、专辑、歌名）：\n提示：在 JSplitter 中添加子面板「Quick Search Toolbar」即可获得嵌入式实时搜索框。", "Quick Search", "", true);
+            if (q && q.trim()) {
+                const term = q.trim();
+                let items = null;
+                const lib = fb.GetLibraryItems();
+                try {
+                    const queryExpr = term.indexOf(" HAS ") >= 0 || term.indexOf(" IS ") >= 0 || term.indexOf("%") >= 0
+                        ? term
+                        : `%artist% HAS ${term} OR %album% HAS ${term} OR %title% HAS ${term} OR %album artist% HAS ${term}`;
+                    items = fb.GetQueryItems(lib, queryExpr);
+                } catch (err) {
+                    items = fb.GetQueryItems(lib, `%title% HAS ${term}`);
+                }
+                const plIdx = plman.FindOrCreatePlaylist("Quick Search", false);
+                plman.ClearPlaylist(plIdx);
+                if (items && items.Count > 0) {
+                    plman.InsertPlaylistItems(plIdx, 0, items, false);
+                }
+                plman.ActivePlaylist = plIdx;
+                if (this.activeTab !== "tracklist") this.switchTab("tracklist");
+            }
+        } catch (e) {}
+    },
+
+    showPlaybackOrderMenu(x, y) {
+        const menu = window.CreatePopupMenu();
+        const modes = [
+            "Default",
+            "Repeat (Playlist)",
+            "Repeat (Track)",
+            "Random",
+            "Shuffle (tracks)",
+            "Shuffle (albums)",
+            "Shuffle (folders)"
+        ];
+        for (let i = 0; i < modes.length; i++) {
+            menu.AppendMenuItem(MF_STRING, i + 1, modes[i]);
+        }
+        menu.CheckMenuRadioItem(1, modes.length, plman.PlaybackOrder + 1);
+        const ret = menu.TrackPopupMenu(x, y);
+        if (ret >= 1 && ret <= modes.length) {
+            plman.PlaybackOrder = ret - 1;
+            window.RepaintRect(0, this.wh - this.botH, this.ww, this.botH);
+        }
+    },
+
+    showCoverMenu(x, y) {
+        const menu = window.CreatePopupMenu();
+        menu.AppendMenuItem(MF_STRING, 1, "Front Cover (正面封面)");
+        menu.AppendMenuItem(MF_STRING, 2, "Back Cover (背面封底)");
+        menu.AppendMenuItem(MF_STRING, 3, "Disc Art (碟面图)");
+        menu.AppendMenuItem(MF_STRING, 4, "Artist Photo (艺人照)");
+        const map = [AlbumArtId.front, AlbumArtId.back, AlbumArtId.disc, AlbumArtId.artist];
+        menu.CheckMenuRadioItem(1, 4, map.indexOf(CoverView.artId) + 1);
+        const ret = menu.TrackPopupMenu(x, y);
+        if (ret >= 1 && ret <= 4) {
+            CoverView.artId = map[ret - 1];
+            window.Repaint();
+        }
+    },
+
+    appendFoobarMainMenus(menu) {
+        // Append the original foobar2000 menu bar roots (File / Edit / View / Playback / Library / Help)
+        // as submenus so they remain reachable while the native menu bar is hidden by the borderless shell.
+        const roots = [
+            ["file", "File", 1000, 200],
+            ["edit", "Edit", 1200, 200],
+            ["view", "View", 1400, 200],
+            ["playback", "Playback", 1600, 300],
+            ["library", "Library", 1900, 300],
+            ["help", "Help", 2200, 100]
+        ];
+        const out = [];
+        for (let i = 0; i < roots.length; i++) {
+            const r = roots[i];
+            try {
+                const sub = window.CreatePopupMenu();
+                const mm = fb.CreateMainMenuManager();
+                mm.Init(r[0]);
+                mm.BuildMenu(sub, r[2], r[3]);
+                sub.AppendTo(menu, MF_STRING, r[1]);
+                out.push({ mm: mm, base: r[2], count: r[3] });
+            } catch (e) {}
+        }
+        return out;
+    },
+
+    showSettingsMenu(x, y) {
+        const menu = window.CreatePopupMenu();
+        const subZoom = window.CreatePopupMenu();
+
+        const zooms = [0, 100, 125, 150, 175, 200, 225, 250];
+        for (let i = 0; i < zooms.length; i++) {
+            const z = zooms[i];
+            const label = z === 0 ? `Auto (System DPI: ${Math.round(DPI.systemDpi / 96 * 100)}%)` : `${z}%`;
+            subZoom.AppendMenuItem(MF_STRING, 100 + i, label);
+            if (DPI.zoomProp === z) subZoom.CheckMenuItem(100 + i, true);
+        }
+        subZoom.AppendTo(menu, MF_STRING, "4K UI Scaling (界面缩放)");
+        menu.AppendMenuSeparator();
+        menu.AppendMenuItem(MF_STRING, 93, "Restore Native Title Bar && Resizing (强制恢复原生标题栏/可缩放)");
+        menu.AppendMenuItem(MF_STRING, 94, "Toggle Native Menu Bar / Toolbars (显示/隐藏原生菜单栏)");
+        menu.AppendMenuItem(MF_STRING, 95, "Window Diagnostics (窗口诊断信息)");
+        menu.AppendMenuSeparator();
+        menu.AppendMenuItem(MF_STRING, 91, "Re-sync JSplitter Child Panels (刷新子面板布局)");
+        menu.AppendMenuItem(MF_STRING, 92, "Configure JSplitter Panel...");
+        menu.AppendMenuSeparator();
+        const fbMenus = this.appendFoobarMainMenus(menu);
+
+        const ret = menu.TrackPopupMenu(x, y);
+        if (ret >= 100 && ret < 100 + zooms.length) {
+            DPI.setZoom(zooms[ret - 100]);
+            Fonts.init();
+            SkinImages.clearResized();
+            TracklistView.onDpiChanged();
+            this.layout();
+            window.Repaint();
+        } else if (ret === 91) {
+            this.layout();
+            window.Repaint();
+        } else if (ret === 92) {
+            window.ShowConfigure();
+        } else if (ret === 93) {
+            WindowGuard.forceRestore();
+            fb.ShowPopupMessage(WindowGuard.describe(), "MonoLite HD - Window");
+        } else if (ret === 94) {
+            fb.RunMainMenuCommand("View/Show toolbars");
+        } else if (ret === 95) {
+            fb.ShowPopupMessage(WindowGuard.describe(), "MonoLite HD - Window Diagnostics");
+        } else {
+            for (let i = 0; i < fbMenus.length; i++) {
+                const m = fbMenus[i];
+                if (ret >= m.base && ret < m.base + m.count) {
+                    m.mm.ExecuteByID(ret - m.base);
+                    break;
+                }
+            }
+        }
+    },
+
+    showThemeSettingsMenu(x, y) {
+        this.showSettingsMenu(x, y);
+    }
+};
+
+// --- Foobar2000 / JSplitter Global Callbacks ---
+let g_lastMouseX = 0;
+let g_lastMouseY = 0;
+
+function on_size() {
+    Shell.layout();
+    WindowGuard.onSize();
+}
+
+function on_paint(gr, x, y, width, height) {
+    Shell.paint(gr, x, y, width, height);
+}
+
+function on_mouse_move(x, y, mask) {
+    g_lastMouseX = x;
+    g_lastMouseY = y;
+    Shell.onMouseMove(x, y, mask);
+}
+
+function on_mouse_leave() {
+    if (Shell.hoverId) {
+        Shell.hoverId = null;
+        window.SetCursor(IDC_ARROW);
+        Shell._setTip("");
+        window.Repaint();
+    }
+    TracklistView.onMouseLeave();
+}
+
+function on_mouse_lbtn_down(x, y, mask) {
+    Shell.onMouseLDown(x, y, mask);
+}
+
+function on_mouse_lbtn_up(x, y, mask) {
+    Shell.onMouseLUp(x, y, mask);
+}
+
+function on_mouse_lbtn_dblclk(x, y, mask) {
+    Shell.onMouseLDblClk(x, y, mask);
+}
+
+function on_mouse_rbtn_up(x, y, mask) {
+    return Shell.onMouseRUp(x, y, mask);
+}
+
+function on_mouse_wheel(step) {
+    Shell.onMouseWheel(step, g_lastMouseX, g_lastMouseY);
+}
+
+function on_key_down(vkey) {
+    if (Shell.activeTab === "tracklist") {
+        TracklistView.onKeyDown(vkey);
+    } else if (Shell.activeTab === "library" && !Shell.findChildPanel("library")) {
+        LibraryView.onKeyDown(vkey);
+    }
+}
+
+function on_playback_new_track(metadb) {
+    CoverView.updateTrack(metadb);
+    TracklistView.onPlaybackNewTrack(metadb);
+    BiographyView.onTrackChanged(metadb);
+    window.Repaint();
+}
+
+function on_playback_stop(reason) {
+    CoverView.updateTrack(null);
+    TracklistView.onPlaybackStop();
+    window.Repaint();
+}
+
+function on_playback_pause(state) {
+    window.RepaintRect(0, Shell.wh - Shell.botH, Shell.ww, Shell.botH);
+    if (Shell.activeTab === "tracklist") window.RepaintRect(Shell.viewport.x, Shell.viewport.y, Shell.viewport.w, Shell.viewport.h);
+}
+
+function on_playback_time(time) {
+    if (!Shell.dragSeek && Shell.wh > 0) {
+        window.RepaintRect(Shell.seekRect.x - S(8), Shell.wh - Shell.botH, Shell.seekRect.w + S(16), Shell.botH);
+    }
+}
+
+function on_playback_seek(time) {
+    window.RepaintRect(0, Shell.wh - Shell.botH, Shell.ww, Shell.botH);
+}
+
+function on_volume_change(val) {
+    if (Shell.wh > 0) {
+        window.RepaintRect(Shell.volRect.x - S(8), Shell.wh - Shell.botH, Shell.volRect.w + S(16), Shell.botH);
+    }
+}
+
+function on_playback_order_changed(new_order_index) {
+    if (Shell.wh > 0) {
+        window.RepaintRect(Shell.pboRect.x - S(4), Shell.wh - Shell.botH, Shell.pboRect.w + S(8), Shell.botH);
+    }
+}
+
+function on_item_focus_change(playlistIndex, from, to) {
+    if (!fb.IsPlaying) {
+        const focusItem = fb.GetFocusItem();
+        CoverView.updateTrack(focusItem);
+        BiographyView.onTrackChanged(focusItem);
+    }
+    if (Shell.activeTab === "tracklist" || Shell.activeTab === "cover" || Shell.activeTab === "bio") {
+        window.Repaint();
+    }
+}
+
+function on_playlist_switch() {
+    TracklistView.rebuild(true);
+    CoverView.updateTrack(null);
+    window.Repaint();
+}
+
+function on_playlists_changed() {
+    if (Shell.sidebarOpen) window.Repaint();
+}
+
+function on_playlist_items_added(playlistIndex) {
+    if (playlistIndex === plman.ActivePlaylist) {
+        TracklistView.rebuild(false);
+        window.Repaint();
+    }
+}
+
+function on_playlist_items_removed(playlistIndex, new_count) {
+    if (playlistIndex === plman.ActivePlaylist) {
+        TracklistView.rebuild(false);
+        window.Repaint();
+    }
+}
+
+function on_playlist_items_reordered(playlistIndex) {
+    if (playlistIndex === plman.ActivePlaylist) {
+        TracklistView.rebuild(false);
+        window.Repaint();
+    }
+}
+
+function on_playlist_items_selection_change() {
+    if (Shell.activeTab === "tracklist") {
+        window.RepaintRect(Shell.viewport.x, Shell.viewport.y, Shell.viewport.w, Shell.viewport.h);
+    }
+}
+
+function on_playlist_item_ensure_visible(playlistIndex, playlistItemIndex) {
+    if (playlistIndex === plman.ActivePlaylist) {
+        TracklistView.scrollToPlaylistIndex(playlistItemIndex);
+    }
+}
+
+function on_metadb_changed(handle_list, fromhook) {
+    CoverView.updateTrack(null);
+    TracklistView.rebuild(false);
+    window.Repaint();
+}
+
+function on_library_items_added(handle_list) {
+    LibraryView.invalidate();
+}
+
+function on_library_items_removed(handle_list) {
+    LibraryView.invalidate();
+}
+
+function on_library_items_changed(handle_list) {
+    LibraryView.invalidate();
+}
+
+function on_get_album_art_done(metadb, art_id, image, image_path) {
+    ArtCache.onLegacyCallback(metadb, art_id, image);
+}
+
+function on_drag_enter(action, x, y, mask) {
+    action.Effect = 1; // Copy
+}
+
+function on_drag_over(action, x, y, mask) {
+    action.Effect = 1;
+}
+
+function on_drag_drop(action, x, y, mask) {
+    if (plman.PlaylistCount === 0) {
+        plman.CreatePlaylist(0, "Default");
+    }
+    action.Playlist = plman.ActivePlaylist >= 0 ? plman.ActivePlaylist : 0;
+    action.Base = plman.PlaylistItemCount(action.Playlist);
+    action.ToSelect = true;
+    action.Effect = 1;
+}
+
+function on_script_unload() {
+    TracklistView._stopScrollAnim();
+    Fonts.dispose();
+    SkinImages.dispose();
+    ArtCache.clear();
+}
+
+// Initialize Shell immediately
+Shell.init();
