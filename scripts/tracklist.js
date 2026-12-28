@@ -662,6 +662,7 @@ const TracklistView = {
     },
 
     onPlaybackNewTrack(metadb) {
+        if (!fb.CursorFollowPlayback) return;
         const plIdx = plman.ActivePlaylist;
         const loc = plman.GetPlayingItemLocation();
         if (loc && loc.IsValid && loc.PlaylistIndex === plIdx) {

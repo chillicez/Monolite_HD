@@ -83,3 +83,11 @@ include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
 - **ESLyric 浅色协调推荐**：在 ESLyric `Panel Options` 中将字体设为 `Microsoft YaHei UI 15pt`，高亮色 `#2D3E0C`、普通色 `#5B6472`、背景设为 `Image` 并开启 `Blend (85%)` + `Blur (70%)`。
 - **贴图显示空白**：确认 `%APPDATA%\foobar2000-v2\mono_lite_HD\scripts\common.js` 与 `images\play.png` 路径完整；如需从其他路径加载，可在 JSplitter `Panel properties...` 中设置 `MonoLite.RootPath`。
 - **窗口无标题栏或无法缩放**：点击顶栏菜单 `≡` → `Restore Native Title Bar & Resizing`；若曾用过无边框主题，可在 `Preferences → UI Wizard` 将 Frame style 设为 `Default`。
+
+---
+
+## 五、参考与致谢
+
+- **MonoLite Plus**：本主题的整体视觉风格与基本架构均源自 MonoLite Plus，感谢原作者的经典设计。主页：[https://sparanoid.com/work/monolite-plus/](https://sparanoid.com/work/monolite-plus/)
+- **Georgia-ReBORN**：本主题在 Tracklist 配置思路与 foobar2000 2.x 现代插件调用方式上参考了 Georgia-ReBORN。GitHub 主页：[https://github.com/TT-ReBORN/Georgia-ReBORN](https://github.com/TT-ReBORN/Georgia-ReBORN)
+
