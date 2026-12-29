@@ -38,15 +38,15 @@
 
 ## 二、依赖组件（均需 64 位 x64 版本）
 
-| 插件 | 文件名 | 级别 | 说明 |
-| --- | --- | --- | --- |
-| **foobar2000 2.x (x64)** | `foobar2000.exe` | **必需** | 64 位主程序（实测 v2.25.9 x64） |
-| **Columns UI** | `foo_ui_columns` | **必需** | 承载布局预设，并提供侧栏 `Playlist switcher` 面板 |
-| **JSplitter** | `foo_uie_jsplitter` | **必需** | 根容器与脚本引擎（随主题附带 `components\foo_uie_jsplitter_4.4.8.fb2k-component`） |
-| **ESLyric** | `foo_uie_eslyric` | **推荐** | 提供 `lyrics` 标签页原生歌词显示；未装时显示提示页 |
-| **Quick Search Toolbar** | `foo_quicksearch` | **推荐** | 提供侧栏顶部实时搜索框；未装时回退为弹窗搜索按钮 |
-| **Playback Statistics** | `foo_playcount` | **推荐** | 提供 `%rating%` 星级评分与 `%play_count%` 基础播放次数 |
-| **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | 提供 `%recorded_play_count%` （最新beta版）与 `%lastfm_play_count%`，可以聚合Last.fm和ListenBrainz在线统计的播放次数和本地播放次数，用于在 Tracklist 单行显示曲目播放次数微标 |
+| 插件 | 文件名 | 级别 | 获取地址 / 来源 | 说明 |
+| --- | --- | --- | --- | --- |
+| **foobar2000 2.x (x64)** | `foobar2000.exe` | **必需** | [官网下载](https://www.foobar2000.org/download)（官方主程序） | 64 位主程序（实测 v2.25.9 x64） |
+| **Columns UI** | `foo_ui_columns` | **必需** | [GitHub Releases](https://github.com/reupen/columns_ui/releases) | 承载布局预设，并提供侧栏 `Playlist switcher` 面板 |
+| **JSplitter** | `foo_uie_jsplitter` | **必需** | [GitHub Releases](https://github.com/marc2k3/foo_uie_jsplitter/releases)（实测 v4.4.8） | 根容器与脚本引擎 |
+| **ESLyric** | `foo_uie_eslyric` | **推荐** | [GitHub Releases](https://github.com/TT-Reborn/foo_uie_eslyric/releases) | 提供 `lyrics` 标签页原生歌词显示；未装时显示提示页 |
+| **Quick Search Toolbar** | `foo_quicksearch` | **推荐** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_quicksearch) | 提供侧栏顶部实时搜索框；未装时回退为弹窗搜索按钮 |
+| **Playback Statistics** | `foo_playcount` | **推荐** | [foobar2000 官方组件库](https://www.foobar2000.org/components/view/foo_playcount)（官方出品） | 提供 `%rating%` 星级评分与 `%play_count%` 基础播放次数 |
+| **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | [GitHub Releases](https://github.com/kbuffett/foo_enhanced_playcount/releases) | 提供 `%recorded_play_count%`（最新 beta 版）与 `%lastfm_play_count%`，聚合 Last.fm / ListenBrainz 在线与本地播放次数 |
 
 > 本主题不依赖旧版 32 位插件（PSS / ELPlaylist / WSH），也无需安装 Spider Monkey Panel 或 Lyrics3。
 
@@ -60,7 +60,7 @@
 
 ### 第 1 步：安装组件
 1. 确认已安装 **foobar2000 v2.x (x64)**。
-2. 双击安装随附的 `components\foo_uie_jsplitter_4.4.8.fb2k-component`，并通过 `File → Preferences → Components → Install...` 安装 **Columns UI** 以及你需要的推荐组件（ESLyric、Quick Search 等），重启 foobar2000。
+2. 从上表链接下载 **Columns UI**、**JSplitter** 及需要的推荐组件（ESLyric、Quick Search 等），通过 `File → Preferences → Components → Install...`（或双击 `.fb2k-component` 文件）安装并重启 foobar2000。
 
 ### 第 2 步：放置主题文件
 将整个 `mono_lite_HD` 文件夹复制到用户配置目录：
@@ -101,6 +101,12 @@ include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
   ```text
   $if(%isplaying%,[%artist% - ]%title%[  '('%playback_time%[ / %length%]')']  -  foobar2000,foobar2000)
   ```
+
+---
+
+## 五、开源协议（License）
+
+本项目采用 **MITNC (MIT Non-Commercial)** 协议发布，详见 [LICENSE](LICENSE)（协议原文：<https://github.com/the-shop/mitnc>）。
 
 ---
 
