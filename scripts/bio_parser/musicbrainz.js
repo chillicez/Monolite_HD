@@ -32,24 +32,25 @@ BioParsers.musicbrainz = {
         return r;
     },
 
+    _VARIOUS_ARTISTS_MBID: "89ad4ac3-39f7-470e-963a-56509c546377",
+
     _pickArtistIdFromCredits(credits, artistName) {
         if (!Array.isArray(credits) || !credits.length) return "";
         const low = (artistName || "").trim().toLowerCase();
-        let firstId = "";
+        if (!low) return "";
         for (let i = 0; i < credits.length; i++) {
             const c = credits[i];
             const a = c && c.artist;
             const id = a && a.id;
             if (!this._isUuid(id)) continue;
-            if (!firstId) firstId = id;
-            if (low) {
-                const nm = (a.name || "").toLowerCase();
-                const sn = (a["sort-name"] || "").toLowerCase();
-                const cn = (c.name || "").toLowerCase();
-                if (nm === low || sn === low || cn === low) return id;
-            }
+            if (id.toLowerCase() === this._VARIOUS_ARTISTS_MBID && low !== "various artists") continue;
+            const nm = (a.name || "").trim().toLowerCase();
+            const sn = (a["sort-name"] || "").trim().toLowerCase();
+            const cn = (c.name || "").trim().toLowerCase();
+            if (nm === low || sn === low || cn === low) return id;
         }
-        return firstId;
+        // Never blindly fall back to credits[0] (album artist / Various Artists on compilations)
+        return "";
     },
 
     async _resolveArtistIdFromRelease(ctx, releaseId) {

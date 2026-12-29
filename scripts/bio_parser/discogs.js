@@ -68,18 +68,39 @@ BioParsers.discogs = {
         return typeof val === "string" && /^\d+$/.test(val.trim());
     },
 
-    _pickArtistIdFromRelease(artists, artistName) {
+    _pickArtistIdFromList(artists, artistName) {
         if (!Array.isArray(artists) || !artists.length) return "";
         const low = (artistName || "").trim().toLowerCase();
-        let firstId = "";
+        if (!low) return "";
         for (let i = 0; i < artists.length; i++) {
             const a = artists[i];
             const id = a && a.id !== undefined ? String(a.id).trim() : "";
             if (!this._isNumericId(id)) continue;
-            if (!firstId) firstId = id;
-            if (low && this._stripDisambigNum(a.name) === low) return id;
+            if (this._stripDisambigNum(a.name) === low) return id;
+            if (a.anv && this._stripDisambigNum(a.anv) === low) return id;
         }
-        return firstId;
+        return "";
+    },
+
+    _pickArtistIdFromRelease(releaseData, artistName) {
+        if (!releaseData || typeof releaseData !== "object") return "";
+        // 1) Match release-level artists strictly by name (never blindly return album artist on compilations)
+        const direct = this._pickArtistIdFromList(releaseData.artists, artistName);
+        if (direct) return direct;
+
+        // 2) For compilations / DJ mixes (e.g. Album Artist != Track Artist), match track-level artists
+        if (Array.isArray(releaseData.tracklist)) {
+            for (let i = 0; i < releaseData.tracklist.length; i++) {
+                const tr = releaseData.tracklist[i];
+                if (!tr) continue;
+                const hit = this._pickArtistIdFromList(tr.artists, artistName)
+                    || this._pickArtistIdFromList(tr.extraartists, artistName);
+                if (hit) return hit;
+            }
+        }
+
+        // 3) Check release-level extraartists as last resort before falling back to search
+        return this._pickArtistIdFromList(releaseData.extraartists, artistName);
     },
 
     async _resolveArtistIdFromRelease(ctx, releaseId, headers) {
@@ -87,7 +108,7 @@ BioParsers.discogs = {
         const url = `https://api.discogs.com/releases/${encodeURIComponent(releaseId)}`;
         const r = await ctx.httpRequest(url, headers);
         if (ctx.isStale() || !r.ok || !r.data) return "";
-        return this._pickArtistIdFromRelease(r.data.artists, ctx.artist);
+        return this._pickArtistIdFromRelease(r.data, ctx.artist);
     },
 
     _cleanProfile(raw, maxChars = 1000) {

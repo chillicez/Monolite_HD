@@ -35,6 +35,7 @@ const BiographyView = {
     bioLangs: {},
     activeBioLang: "",
     bioMetaHeader: "",
+    _activeBioBody: "",
     _activeCacheTag: "",
     artistImg: null,
     loading: false,
@@ -82,9 +83,11 @@ const BiographyView = {
     _loadToken: 0,
 
     tfArtist: fb.TitleFormat("$if2($meta(artist,0),$if2(%album artist%,%artist%))"),
+    tfAlbumArtist: fb.TitleFormat("$trim($meta(album artist,0))"),
     tfAlbum: fb.TitleFormat("[%album%][ (%date%)]"),
     tfGenre: fb.TitleFormat("$trim(%genre%)"),
-    tfMbArtistId: fb.TitleFormat("$trim($if3(%musicbrainz_artistid%,%musicbrainz artist id%,%musicbrainz_albumartistid%,%musicbrainz album artist id%,))"),
+    tfMbArtistId: fb.TitleFormat("$trim($if2(%musicbrainz_artistid%,%musicbrainz artist id%))"),
+    tfMbAlbumArtistId: fb.TitleFormat("$trim($if2(%musicbrainz_albumartistid%,%musicbrainz album artist id%))"),
     tfMbAlbumId: fb.TitleFormat("$trim($if2(%musicbrainz_albumid%,%musicbrainz album id%))"),
     tfMbReleaseGroupId: fb.TitleFormat("$trim($if2(%musicbrainz_releasegroupid%,%musicbrainz release group id%))"),
     tfDiscogsArtistId: fb.TitleFormat("$trim($if2(%discogs_artist_id%,%discogs artist id%))"),
@@ -176,6 +179,7 @@ const BiographyView = {
         this.bioLangs = {};
         this.activeBioLang = "";
         this.bioMetaHeader = "";
+        this._activeBioBody = "";
         this._activeCacheTag = "";
         this.artistImg = null;
         this.scrollY = 0;
@@ -315,8 +319,22 @@ const BiographyView = {
     },
 
     _extractMbIds(metadb) {
+        let artistId = this._extractFirstUuid(this.tfMbArtistId, metadb);
+        if (!artistId && metadb) {
+            // Only fall back to MUSICBRAINZ_ALBUMARTISTID when album artist matches the track artist
+            // (prevents compilation / DJ-mix album artist ID from overriding the track artist).
+            let trkArtist = "";
+            let albArtist = "";
+            try {
+                trkArtist = this._normalizeArtistName(this.tfArtist.EvalWithMetadb(metadb)).toLowerCase();
+                albArtist = this._normalizeArtistName(this.tfAlbumArtist.EvalWithMetadb(metadb)).toLowerCase();
+            } catch (e) {}
+            if (!albArtist || !trkArtist || albArtist === trkArtist) {
+                artistId = this._extractFirstUuid(this.tfMbAlbumArtistId, metadb);
+            }
+        }
         return {
-            artistId: this._extractFirstUuid(this.tfMbArtistId, metadb),
+            artistId: artistId,
             albumId: this._extractFirstUuid(this.tfMbAlbumId, metadb),
             releaseGroupId: this._extractFirstUuid(this.tfMbReleaseGroupId, metadb)
         };
@@ -516,6 +534,7 @@ const BiographyView = {
             this.bioLangs = cached.bios || {};
             this.activeBioLang = cached.activeBioLang || "";
             this.bioMetaHeader = cached.metaHeader || "";
+            this._activeBioBody = cached.bodyText || "";
             this._activeCacheTag = cached.cacheTag || "";
             this.artistImg = cached.image;
             this.loading = false;
@@ -648,6 +667,8 @@ const BiographyView = {
         if (sourceMeta.bios && typeof sourceMeta.bios === "object" && Object.keys(sourceMeta.bios).length > 1) {
             entry.bios = sourceMeta.bios;
             if (sourceMeta.activeBioLang) entry.activeBioLang = sourceMeta.activeBioLang;
+        } else if (sourceMeta.text) {
+            entry.text = sourceMeta.text;
         }
         sources[tag] = entry;
         this._saveUnifiedArtistMeta(artist, Object.assign({}, existing, { sources: sources }));
@@ -778,20 +799,22 @@ const BiographyView = {
             const artistDir = this._ensureArtistCacheDir(ctx.artist);
             img = await this._downloadArtistImage(parsed.imgUrl || "", ctx.artist, tag, ctx.token);
             if (ctx.isStale()) return false;
-            this._writeCacheText(artistDir, `${safe}.${tag}`, fullText);
             this._writeSourceMeta(ctx.artist, tag, {
                 sourceLabel: parsed.sourceLabel,
                 sourceUrl: parsed.sourceUrl || "",
+                text: baseBody,
                 bios: Object.keys(bios).length > 1 ? bios : undefined,
                 activeBioLang: Object.keys(bios).length > 1 ? activeBioLang : undefined
             });
-            // Remove any legacy per-source .meta.json now superseded by unified _meta.json
+            // Clean up any legacy per-source .txt / .meta.json superseded by unified _meta.json
+            this._deleteFileSafe(`${artistDir}${safe}.${tag}.txt`);
             this._deleteFileSafe(`${artistDir}${safe}.${tag}.meta.json`);
         } else {
             img = this._findFallbackArtistImage(ctx.artist);
         }
 
         if (ctx.isStale()) return false;
+        this._activeBioBody = baseBody;
         this._activeCacheTag = tag;
         this._applyResult(fullText, parsed.sourceLabel, img, parsed.sourceUrl || "", mbUrl, discogsUrl, bios, activeBioLang, metaHeader);
         return true;
@@ -937,6 +960,7 @@ const BiographyView = {
         this.activeBioLang = langCode;
         this.scrollY = 0;
         const body = this.bioLangs[langCode];
+        this._activeBioBody = body;
         this.bioText = this.bioMetaHeader ? `${this.bioMetaHeader}\n\n${body}` : body;
         this._setParagraphs(this.bioText);
         window.Repaint();
@@ -1054,50 +1078,78 @@ const BiographyView = {
         const safe = this._sanitizeFilename(artist);
         const artistDir = this._getArtistCacheDir(artist);
         const base = `${artistDir}${safe}.${tag}`;
-        const txt = `${base}.txt`;
-        if (!utils.IsFile(txt)) return null;
-        const raw = this._cleanBioText(utils.ReadTextFile(txt, 65001));
-        if (!raw) return null;
+
+        const agg = this._readArtistAggMeta(artist);
+        let meta = (agg && agg.sources && agg.sources[tag]) ? agg.sources[tag] : null;
+        let bios = (meta && meta.bios && typeof meta.bios === "object") ? meta.bios : {};
+        let activeBioLang = (meta && meta.activeBioLang) || (Object.keys(bios)[0] || "");
+        let bodyText = (activeBioLang && bios[activeBioLang]) ? bios[activeBioLang] : ((meta && meta.text) || "");
+
+        // One-time transparent migration from legacy <artist>.<tag>.txt (+ optional .meta.json)
+        const legacyTxtPath = `${base}.txt`;
+        const legacyMetaPath = `${base}.meta.json`;
+        if (!bodyText && utils.IsFile(legacyTxtPath)) {
+            const raw = this._cleanBioText(utils.ReadTextFile(legacyTxtPath, 65001));
+            if (raw) {
+                let legacyMeta = null;
+                if (utils.IsFile(legacyMetaPath)) {
+                    try {
+                        legacyMeta = JSON.parse(utils.ReadTextFile(legacyMetaPath, 65001));
+                    } catch (e) {
+                        legacyMeta = null;
+                    }
+                }
+                if (!meta && legacyMeta && typeof legacyMeta === "object") {
+                    meta = legacyMeta;
+                }
+                if (legacyMeta && legacyMeta.bios && typeof legacyMeta.bios === "object" && Object.keys(legacyMeta.bios).length > 1) {
+                    bios = legacyMeta.bios;
+                    activeBioLang = legacyMeta.activeBioLang || Object.keys(bios)[0] || "";
+                    bodyText = (activeBioLang && bios[activeBioLang]) ? bios[activeBioLang] : raw;
+                } else {
+                    // Strip any previously baked-in MusicBrainz / Discogs header lines to store pure body
+                    let pure = this._stripMetaBlockFromText(raw, "mb", (agg && agg.mbText) || "", "");
+                    pure = this._stripMetaBlockFromText(pure, "discogs", (agg && agg.discogsText) || "", "");
+                    bodyText = pure || raw;
+                }
+                this._writeSourceMeta(artist, tag, {
+                    sourceLabel: (meta && meta.sourceLabel) || label,
+                    sourceUrl: (meta && meta.sourceUrl) || "",
+                    text: bodyText,
+                    bios: Object.keys(bios).length > 1 ? bios : undefined,
+                    activeBioLang: Object.keys(bios).length > 1 ? activeBioLang : undefined
+                });
+                this._deleteFileSafe(legacyTxtPath);
+                this._deleteFileSafe(legacyMetaPath);
+            }
+        }
+
+        if (!bodyText) return null;
 
         const imgPath = `${base}.jpg`;
         let img = utils.IsFile(imgPath) ? gdi.Image(imgPath) : null;
         if (!img) {
             img = this._findFallbackArtistImage(artist, tag);
         }
-        const agg = this._readArtistAggMeta(artist);
-        let meta = (agg && agg.sources && agg.sources[tag]) ? agg.sources[tag] : null;
-        // One-time transparent migration from legacy per-source <artist>.<tag>.meta.json
-        const legacyMetaPath = `${base}.meta.json`;
-        if (!meta && utils.IsFile(legacyMetaPath)) {
-            try {
-                const legacyMeta = JSON.parse(utils.ReadTextFile(legacyMetaPath, 65001));
-                if (legacyMeta && typeof legacyMeta === "object") {
-                    meta = legacyMeta;
-                    this._writeSourceMeta(artist, tag, {
-                        sourceLabel: legacyMeta.sourceLabel || label,
-                        sourceUrl: legacyMeta.sourceUrl || "",
-                        bios: legacyMeta.bios,
-                        activeBioLang: legacyMeta.activeBioLang
-                    });
-                    this._deleteFileSafe(legacyMetaPath);
-                }
-            } catch (e) {
-                meta = null;
-            }
-        }
-        const filteredAgg = agg ? this._buildFilteredAggMeta(artist, agg) : null;
-        const rawMbUrl = (filteredAgg && filteredAgg.mbUrl) || (meta && meta.mbUrl) || "";
-        const rawDgUrl = (filteredAgg && filteredAgg.discogsUrl) || (meta && meta.discogsUrl) || "";
+
+        const latestAgg = this._readArtistAggMeta(artist);
+        const filteredAgg = latestAgg ? this._buildFilteredAggMeta(artist, latestAgg) : null;
+        const metaHeader = (filteredAgg && filteredAgg.metaHeader) || "";
+        const rawMbUrl = (filteredAgg && filteredAgg.mbUrl) || "";
+        const rawDgUrl = (filteredAgg && filteredAgg.discogsUrl) || "";
+        const displayText = metaHeader ? `${metaHeader}\n\n${bodyText}` : bodyText;
+
         return {
-            text: raw,
+            text: displayText,
+            bodyText: bodyText,
             source: (meta && meta.sourceLabel) || label,
             image: img,
             sourceUrl: (meta && meta.sourceUrl) || "",
             mbUrl: (rawMbUrl && !this._isRejectedUrl(artist, rawMbUrl)) ? rawMbUrl : "",
             discogsUrl: (rawDgUrl && !this._isRejectedUrl(artist, rawDgUrl)) ? rawDgUrl : "",
-            bios: (meta && meta.bios && typeof meta.bios === "object") ? meta.bios : {},
-            activeBioLang: (meta && meta.activeBioLang) || "",
-            metaHeader: (filteredAgg && filteredAgg.metaHeader) || (meta && meta.metaHeader) || "",
+            bios: bios,
+            activeBioLang: activeBioLang,
+            metaHeader: metaHeader,
             cacheTag: tag
         };
     },
@@ -1316,12 +1368,6 @@ const BiographyView = {
         } catch (e) {
             return { ok: false, status: 0, text: "" };
         }
-    },
-
-    _writeCacheText(dir, safe, text) {
-        try {
-            utils.WriteTextFile(`${dir}${safe}.txt`, text, false);
-        } catch (e) {}
     },
 
     _rejectedFilePath() {
@@ -2019,15 +2065,6 @@ const BiographyView = {
         return s;
     },
 
-    _updateCurrentSourceCache(artist, newText) {
-        const tag = this._activeCacheTag;
-        if (!artist || !tag || !newText) return;
-        const safe = this._sanitizeFilename(artist);
-        const artistDir = this._getArtistCacheDir(artist);
-        if (!utils.IsFile(`${artistDir}${safe}.${tag}.txt`)) return;
-        this._writeCacheText(artistDir, `${safe}.${tag}`, newText);
-    },
-
     _markMetaSourceIncorrect(which) {
         const artist = this.currentArtist;
         if (!artist) return;
@@ -2050,7 +2087,7 @@ const BiographyView = {
         const knownBlock = isMb ? (existingAgg.mbText || "") : (existingAgg.discogsText || "");
         const knownProfile = isMb ? "" : (existingAgg.discogsProfile || "");
 
-        // Update unified _meta.json (preserves sources dictionary automatically)
+        // Update unified _meta.json (preserves all cached sources cleanly)
         const updatedAgg = {
             metaHeader: this._stripMetaBlockFromText(existingAgg.metaHeader || this.bioMetaHeader || "", which, knownBlock, ""),
             mbText: isMb ? "" : (existingAgg.mbText || ""),
@@ -2070,8 +2107,12 @@ const BiographyView = {
         else this.discogsUrl = "";
         this.bioMetaHeader = updatedAgg.metaHeader;
 
-        let newText = this._stripMetaBlockFromText(this.bioText, which, knownBlock, knownProfile);
-        this._updateCurrentSourceCache(artist, newText);
+        let newText = "";
+        if (this._activeBioBody) {
+            newText = this.bioMetaHeader ? `${this.bioMetaHeader}\n\n${this._activeBioBody}` : this._activeBioBody;
+        } else {
+            newText = this._stripMetaBlockFromText(this.bioText, which, knownBlock, knownProfile);
+        }
 
         if (!newText) {
             const label = isMb ? "MusicBrainz" : "Discogs";
@@ -2090,7 +2131,7 @@ const BiographyView = {
         const sourceLabel = this.bioSource || "Biography";
         this._addRejectedUrl(artist, this.bioSourceUrl);
 
-        // Delete only the current primary source's cached files & entry in unified _meta.json
+        // Delete only the current primary source's cached entry & image (preserve MusicBrainz/Discogs & other sources)
         const safe = this._sanitizeFilename(artist);
         const artistDir = this._getArtistCacheDir(artist);
         const tag = this._activeCacheTag;
@@ -2111,6 +2152,7 @@ const BiographyView = {
         this.bioSourceUrl = "";
         this.bioLangs = {};
         this.activeBioLang = "";
+        this._activeBioBody = "";
         this._activeCacheTag = "";
         this.artistImg = null;
         this.scrollY = 0;
