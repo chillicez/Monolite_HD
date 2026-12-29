@@ -17,9 +17,9 @@
   - 支持折叠和展开显示专辑曲目（右键支持开启 `Auto Expand/Collapse Playing Group` 在折叠模式下跨专辑切歌时自动折叠上一组并展开新组）
   - 键盘导航（`Ctrl+A` / `Delete` / `Enter` / 方向键 / `PgUp` / `PgDn`）及完整 foobar2000 原生右键菜单。
 - **Biography（歌手简介）**：
-  - 自动抓取简洁版 Wikipedia（中文 / 日文 / 英文，自动过滤冗长履历、成员表格及参考文献）+ MusicBrainz 结构化艺人信息（类型、地区、活跃年代、流派）+ 艺人顶部肖像图，也支持切换 Last.fm 或仅本地缓存。（Last.fm目前需要付费会员才开放API抓取数据，只预留了接口未测试）
-  - 刷新成功后自动覆写本地缓存（文本、图片与链接元数据），避免重复抓取。
-  - 右上角来源标签（Wikipedia / Last.fm）与左侧 **`MusicBrainz`** 按钮（匹配成功时显示）均可点击，直接在浏览器打开对应艺人页面。
+  - 模块化多源支持：内置 Wikipedia（中文 / 日文 / 英文，支持音乐艺人校验与消歧义页匹配）、**TheAudioDB**（支持多语言切换按钮）、**bgm.tv**、**NicoNico Pedia（ニコニコ大百科）**、Last.fm（需自备 API Key）以及仅本地缓存。自动剥离 `feat.` / `featuring` 合作后缀只检索主艺人。
+  - 统一聚合 **MusicBrainz**（优先通过 `MUSICBRAINZ_ARTISTID` / `ALBUMID` / `RELEASEGROUPID` 直连）与 **Discogs**（支持 `DISCOGS_ARTIST_ID` / `RELEASE_ID` 及个人 Access Token）结构化信息作为简介头，并在右上角提供可点击的来源与 `MusicBrainz` / `Discogs` 按钮。
+  - 缓存统一保存在 `%APPDATA%\foobar2000-v2\mono_lite_HD_cache\biography\<首字母>\<艺人名>\`（按不同来源后缀区分，跨来源自动复用艺人图片）。右键菜单支持 `Clear Artist Image`、`Clear Artist Biography`、`Mark Biography as Incorrect`（跳过错误页面）、`Reset Incorrect Marks` 及 `Disable Biography Lookup`。
 - **Library（媒体库）**：内置四模式目录树（按艺人/专辑、按专辑、按流派/艺人、按文件夹），支持关键词/查询语法筛选与双击播放。
 - **Lyrics（歌词）**：无缝嵌入原生 **ESLyric** 歌词面板。
 - **Cover（大封面）**： CD 盒拟物展示与曲目信息，单击或右键切换正面封面 / 封底 / 碟面 / 艺人照。
@@ -85,7 +85,7 @@ include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
 ## 四、常用设置与排查
 
 - **4K 缩放调整**：点击顶栏右侧菜单按钮 `≡` → `4K UI Scaling`，选择 `Auto` 或 `200%` 等倍率。
-- **Biography 切换来源/强制刷新**：在 `bio` 页面右键 → `Biography Source` 选择 Wikipedia (ZH/JA/EN) / Last.fm / Local Cache Only；若需更新旧缓存，点右键 → `Refresh Biography Online`。
+- **Biography 切换来源/强制刷新**：在 `bio` 页面右键 → `Biography Source` 选择 Wikipedia (ZH/JA/EN) / TheAudioDB / bgm.tv / NicoNico Pedia / Last.fm / Local Cache Only；若需更新旧缓存或重新聚合 MusicBrainz / Discogs，点右键 → `Refresh Biography Online`。
 - **ESLyric 浅色协调推荐**：在 ESLyric `Panel Options` 中将字体设为 `Microsoft YaHei UI 15pt`，高亮色 `#2D3E0C`、普通色 `#5B6472`、背景设为 `Image` 并开启 `Blend (85%)` + `Blur (70%)`。
 - **贴图显示空白**：确认 `%APPDATA%\foobar2000-v2\mono_lite_HD\scripts\common.js` 与 `images\play.png` 路径完整；如需从其他路径加载，可在 JSplitter `Panel properties...` 中设置 `MonoLite.RootPath`。
 - **窗口无标题栏或无法缩放**：点击顶栏菜单 `≡` → `Restore Native Title Bar & Resizing`；若曾用过无边框主题，可在 `Preferences → UI Wizard` 将 Frame style 设为 `Default`。

@@ -463,6 +463,32 @@ const ArtCache = {
         }
     },
 
+    invalidateFolder(metadb) {
+        if (!metadb) return;
+        const path = metadb.Path || metadb.RawPath || "";
+        if (!path) return;
+        const dir = metadb.Path ? metadb.Path.replace(/[^\\\/]+$/, "").toLowerCase() : "";
+        const exactLow = path.toLowerCase();
+        const matches = (id) => {
+            if (!id) return false;
+            const low = id.toLowerCase();
+            if (low === exactLow) return true;
+            if (dir && low.replace(/[^\\\/]+$/, "") === dir) return true;
+            return false;
+        };
+        for (const key of Array.from(this.entries.keys())) {
+            const sep = key.indexOf("|");
+            const id = sep >= 0 ? key.slice(sep + 1) : "";
+            if (matches(id)) this.entries.delete(key);
+        }
+        for (const tKey of Array.from(this.thumbs.keys())) {
+            const sep = tKey.indexOf("|");
+            const at = tKey.lastIndexOf("@");
+            const id = (sep >= 0 && at > sep) ? tKey.slice(sep + 1, at) : "";
+            if (matches(id)) this.thumbs.delete(tKey);
+        }
+    },
+
     clearThumbs() {
         this.thumbs.clear();
     },

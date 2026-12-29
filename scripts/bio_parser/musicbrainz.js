@@ -1,0 +1,223 @@
+﻿"use strict";
+
+// ============================================================================
+// MonoLite HD (4K x64) - MusicBrainz Biography / Metadata Parser
+// Resolves artist directly from embedded MusicBrainz IDs before any search:
+//   1. MUSICBRAINZ_ARTISTID
+//   2. MUSICBRAINZ_ALBUMID (Release -> artist-credits)
+//   3. MUSICBRAINZ_RELEASEGROUPID (Release-Group -> artist-credits)
+//   4. Wikidata P434 (when provided by Wikipedia)
+//   5. Artist name/alias search (final fallback)
+// ============================================================================
+
+const BioParsers = {};
+
+BioParsers.musicbrainz = {
+    id: "musicbrainz",
+    label: "MusicBrainz",
+
+    _UUID_RE: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+
+    _isUuid(val) {
+        return typeof val === "string" && this._UUID_RE.test(val.trim());
+    },
+
+    async _requestWithRetry(ctx, url) {
+        let r = await ctx.httpRequest(url);
+        if (r.status === 503 && !ctx.isStale()) {
+            await ctx.delay(1200);
+            if (ctx.isStale()) return { ok: false, status: 0, data: null };
+            r = await ctx.httpRequest(url);
+        }
+        return r;
+    },
+
+    _pickArtistIdFromCredits(credits, artistName) {
+        if (!Array.isArray(credits) || !credits.length) return "";
+        const low = (artistName || "").trim().toLowerCase();
+        let firstId = "";
+        for (let i = 0; i < credits.length; i++) {
+            const c = credits[i];
+            const a = c && c.artist;
+            const id = a && a.id;
+            if (!this._isUuid(id)) continue;
+            if (!firstId) firstId = id;
+            if (low) {
+                const nm = (a.name || "").toLowerCase();
+                const sn = (a["sort-name"] || "").toLowerCase();
+                const cn = (c.name || "").toLowerCase();
+                if (nm === low || sn === low || cn === low) return id;
+            }
+        }
+        return firstId;
+    },
+
+    async _resolveArtistIdFromRelease(ctx, releaseId) {
+        if (!this._isUuid(releaseId)) return "";
+        const url = `https://musicbrainz.org/ws/2/release/${encodeURIComponent(releaseId)}?inc=artist-credits&fmt=json`;
+        const r = await this._requestWithRetry(ctx, url);
+        if (ctx.isStale() || !r.ok || !r.data) return "";
+        return this._pickArtistIdFromCredits(r.data["artist-credit"], ctx.artist);
+    },
+
+    async _resolveArtistIdFromReleaseGroup(ctx, rgId) {
+        if (!this._isUuid(rgId)) return "";
+        const url = `https://musicbrainz.org/ws/2/release-group/${encodeURIComponent(rgId)}?inc=artist-credits&fmt=json`;
+        const r = await this._requestWithRetry(ctx, url);
+        if (ctx.isStale() || !r.ok || !r.data) return "";
+        return this._pickArtistIdFromCredits(r.data["artist-credit"], ctx.artist);
+    },
+
+    async _resolveArtistIdFromWikidata(ctx, qid) {
+        if (!qid) return "";
+        try {
+            const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(qid)}&props=claims&format=json`;
+            const r = await ctx.httpRequest(url);
+            if (ctx.isStale() || !r.ok || !r.data || !r.data.entities) return "";
+            const ent = r.data.entities[qid];
+            const p434 = ent && ent.claims && ent.claims.P434 && ent.claims.P434[0];
+            const val = p434 && p434.mainsnak && p434.mainsnak.datavalue && p434.mainsnak.datavalue.value;
+            return this._isUuid(val) ? val : "";
+        } catch (e) {
+            return "";
+        }
+    },
+
+    _formatArtist(hit) {
+        if (!hit) return "";
+        const parts = [];
+        if (hit.type) parts.push(`Type: ${hit.type}`);
+        const origin = (hit["begin-area"] && hit["begin-area"].name) || (hit.area && hit.area.name) || hit.country || "";
+        if (origin) parts.push(`Origin: ${origin}`);
+        if (hit["life-span"] && hit["life-span"].begin) {
+            const b = hit["life-span"].begin;
+            const e = hit["life-span"].end || (hit["life-span"].ended ? "?" : "present");
+            parts.push(`Active: ${b} \u2013 ${e}`);
+        }
+
+        // Combine official genres + community tags sorted by vote count
+        const combined = [];
+        const seen = {};
+        const addList = (arr) => {
+            if (!arr || !arr.length) return;
+            for (let i = 0; i < arr.length; i++) {
+                const nm = arr[i] && arr[i].name;
+                if (!nm) continue;
+                const key = nm.toLowerCase();
+                if (!seen[key]) {
+                    seen[key] = true;
+                    combined.push({ name: nm, count: arr[i].count || 0 });
+                }
+            }
+        };
+        addList(hit.genres);
+        addList(hit.tags);
+        combined.sort((a, b) => b.count - a.count);
+
+        const lines = [];
+        if (parts.length) lines.push(parts.join("  \u00B7  "));
+        if (combined.length) {
+            const topTags = combined.slice(0, 6).map((t) => t.name);
+            lines.push(`Genres: ${topTags.join(", ")}`);
+        }
+        return lines.join("\n");
+    },
+
+    // Returns { text, mbUrl }
+    async fetchMeta(ctx, wikidataQid = "", shortDesc = "") {
+        try {
+            const ids = ctx.mbIds || {};
+            let mbid = "";
+            let didMbCall = false;
+
+            // 1) Direct MUSICBRAINZ_ARTISTID
+            if (this._isUuid(ids.artistId)) {
+                mbid = ids.artistId.trim();
+            }
+
+            // 2) Resolve artist via MUSICBRAINZ_ALBUMID (Release ID)
+            if (!mbid && this._isUuid(ids.albumId)) {
+                didMbCall = true;
+                mbid = await this._resolveArtistIdFromRelease(ctx, ids.albumId.trim());
+                if (ctx.isStale()) return { text: "", mbUrl: "" };
+            }
+
+            // 3) Resolve artist via MUSICBRAINZ_RELEASEGROUPID
+            if (!mbid && this._isUuid(ids.releaseGroupId)) {
+                if (didMbCall) {
+                    await ctx.delay(1100);
+                    if (ctx.isStale()) return { text: "", mbUrl: "" };
+                }
+                didMbCall = true;
+                mbid = await this._resolveArtistIdFromReleaseGroup(ctx, ids.releaseGroupId.trim());
+                if (ctx.isStale()) return { text: "", mbUrl: "" };
+            }
+
+            // 4) Resolve artist via Wikidata P434 (when provided by Wikipedia)
+            if (!mbid && wikidataQid) {
+                mbid = await this._resolveArtistIdFromWikidata(ctx, wikidataQid);
+                if (ctx.isStale()) return { text: "", mbUrl: "" };
+            }
+
+            // Direct artist lookup (no search needed!)
+            if (mbid) {
+                if (didMbCall) {
+                    await ctx.delay(1100);
+                    if (ctx.isStale()) return { text: "", mbUrl: "" };
+                }
+                const lookupUrl = `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(mbid)}?inc=tags+genres&fmt=json`;
+                const r = await this._requestWithRetry(ctx, lookupUrl);
+                if (!ctx.isStale() && r.ok && r.data && r.data.id) {
+                    const formatted = this._formatArtist(r.data);
+                    const url = `https://musicbrainz.org/artist/${encodeURIComponent(r.data.id)}`;
+                    return { text: formatted, mbUrl: url };
+                }
+            }
+
+            // 5) Final fallback: MusicBrainz name/alias search (only when no ID resolved)
+            const safeArtist = (ctx.artist || "").replace(/"/g, '\\"');
+            const q = encodeURIComponent(`artist:"${safeArtist}" OR alias:"${safeArtist}"`);
+            const searchUrl = `https://musicbrainz.org/ws/2/artist/?query=${q}&limit=3&fmt=json`;
+            const sr = await this._requestWithRetry(ctx, searchUrl);
+            if (!ctx.isStale() && sr.ok && sr.data && sr.data.artists && sr.data.artists.length) {
+                const low = (ctx.artist || "").toLowerCase();
+                let hit = null;
+                for (let i = 0; i < sr.data.artists.length; i++) {
+                    const a = sr.data.artists[i];
+                    if ((a.name || "").toLowerCase() === low || (a["sort-name"] || "").toLowerCase() === low) {
+                        hit = a;
+                        break;
+                    }
+                    if (a.aliases && a.aliases.some((al) => (al.name || "").toLowerCase() === low)) {
+                        hit = a;
+                        break;
+                    }
+                }
+                if (!hit && (sr.data.artists[0].score || 0) >= 90) {
+                    hit = sr.data.artists[0];
+                }
+                if (hit && hit.id) {
+                    const formatted = this._formatArtist(hit);
+                    const url = `https://musicbrainz.org/artist/${encodeURIComponent(hit.id)}`;
+                    return { text: formatted, mbUrl: url };
+                }
+            }
+        } catch (e) {}
+
+        return { text: shortDesc ? shortDesc.trim() : "", mbUrl: "" };
+    },
+
+    async fetch(ctx) {
+        const res = await this.fetchMeta(ctx);
+        if (ctx.isStale() || !res || !res.text) return null;
+        if (res.mbUrl && ctx.isRejectedUrl(res.mbUrl)) return null;
+        return {
+            text: res.text,
+            sourceLabel: this.label,
+            sourceUrl: res.mbUrl || "",
+            mbUrl: "",
+            imgUrl: "",
+            cacheSubDir: ""
+        };
+    }
+};
