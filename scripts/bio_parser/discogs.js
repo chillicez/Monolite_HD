@@ -4,8 +4,8 @@
 // MonoLite HD (4K x64) - Discogs Metadata Aggregator Parser
 // Aggregates structured artist metadata (Real Name, Active Members, Aliases)
 // and provides a clickable Discogs artist page link.
-// Uses optional Personal Access Token; falls back to anonymous request and
-// silently skips on 401/429 without disrupting the main biography view.
+// Requires a Personal Access Token (Discogs API returns 401 for anonymous
+// requests); skips cleanly when no token is configured.
 // ============================================================================
 
 BioParsers.discogs = {
@@ -124,7 +124,10 @@ BioParsers.discogs = {
     async fetchMeta(ctx) {
         try {
             const token = (ctx.discogsToken || "").trim();
-            const headers = token ? { "Authorization": `Discogs token=${token}` } : null;
+            if (!token) {
+                return { text: "", discogsUrl: "", profile: "" };
+            }
+            const headers = { "Authorization": `Discogs token=${token}` };
             const ids = ctx.discogsIds || {};
             let artistId = "";
 

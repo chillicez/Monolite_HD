@@ -19,7 +19,7 @@ BioParsers.wikipedia = {
     _MUSIC_ARTIST_EN_RE: /\b(musicians?|singers?|vocalists?|songwriters?|composers?|rappers?|djs?|disc jockeys?|record producers?|music producers?|guitarists?|bassists?|drummers?|pianists?|keyboardists?|violinists?|cellists?|saxophonists?|trumpeters?|multi-instrumentalists?|conductors?|bands?|musical groups?|music groups?|rock groups?|pop groups?|metal groups?|musical duos?|musical trios?|quartets?|quintets?|ensembles?|orchestras?|choirs?|idol groups?|boy bands?|girl groups?|supergroups?|recording artists?|music artists?)\b/gi,
     _MUSIC_ARTIST_ZH_RE: /(音乐人|音樂人|音乐家|音樂家|歌手|唱作人|作曲家|作词家|作詞家|编曲|編曲|主唱|吉他手|贝斯手|貝斯手|鼓手|键盘手|鍵盤手|钢琴家|鋼琴家|小提琴手|小提琴家|说唱|說唱|饶舌|饒舌|音乐制作人|音樂製作人|唱片骑师|乐队|樂隊|乐团|樂團|音乐团体|音樂團體|女子团体|女子團體|男子团体|男子團體|偶像团体|偶像團體|音乐组合|音樂組合|合唱团|合唱團|交响乐团|交響樂團|管弦乐团|管弦樂團)/g,
     _MUSIC_ARTIST_JA_RE: /(ミュージシャン|音楽家|歌手|シンガーソングライター|シンガー|ボーカリスト|ヴォーカリスト|作曲家|作詞家|編曲家|ギタリスト|ベーシスト|ドラマー|ピアニスト|キーボーディスト|ラッパー|音楽プロデューサー|サウンドプロデューサー|演奏家|指揮者|声楽家|ボカロP|歌い手|バンド|音楽ユニット|音楽グループ|アイドルグループ|ボーカルグループ|コーラスグループ|オーケストラ|楽団)/g,
-    _NON_ARTIST_TITLE_RE: /\((album|ep|single|song|track|composition|film|movie|tv series|television|video game|game|novel|book|manga|anime|comic|magazine|newspaper|software|company|disambiguation|专辑|專輯|单曲|單曲|歌曲|电影|電影|电视剧|電視劇|游戏|遊戲|小说|小說|漫画|漫畫|动画|動畫|消歧义|消歧義|アルバム|シングル|曲|楽曲|映画|テレビドラマ|ゲーム|小説|漫画|アニメ|曖昧さ回避)\b/i,
+    _NON_ARTIST_TITLE_RE: /[(\uff08](?:(?:[^)\uff09]*\b)?(?:album|ep|single|song|track|composition|film|movie|tv series|television|video game|game|novel|book|manga|anime|comic|magazine|newspaper|software|company|disambiguation)\b|(?:\d{4}年[的の]?)?(?:专辑|專輯|单曲|單曲|歌曲|电影|電影|电视剧|電視劇|游戏|遊戲|小说|小說|漫画|漫畫|动画|動畫|消歧义|消歧義|アルバム|シングル|曲|楽曲|映画|テレビドラマ|ゲーム|小説|漫画|アニメ|曖昧さ回避)(?=[)\uff09\s]|$))/i,
     _NON_ARTIST_DESC_RE: /\b(an?\s+|the\s+)?(studio\s+|live\s+|compilation\s+|debut\s+)?(album|ep|single|song|track|film|movie|novel|book|video game|television series|tv series|episode)\b|\b(album|song|single|ep)\s+by\b|的(专辑|專輯|单曲|單曲|歌曲|唱片|电影|電影)|の(アルバム|シングル|楽曲|曲|映画)/i,
     _ARTIST_TITLE_HINT_RE: /\(([^)]*(band|musician|singer|vocalist|rapper|composer|dj|guitarist|bassist|drummer|pianist|group|duo|trio|orchestra)|乐队|樂隊|歌手|音乐人|音樂人|乐团|樂團|组合|組合|バンド|ミュージシャン|音楽グループ|音楽ユニット)\)$/i,
 
@@ -364,11 +364,31 @@ BioParsers.wikipedia = {
             }
         } catch (e) {}
 
-        // Stage 2: Follow disambiguation page and match artist entries
+        // Stage 2: Follow disambiguation page and match artist entries (verify before returning)
         if (dabCandidate) {
             const resolved = await this._resolveFromDisambiguation(ctx, dabCandidate, lang);
             if (ctx.isStale()) return null;
-            if (resolved) return resolved;
+            if (resolved) {
+                try {
+                    const vUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&prop=extracts|pageprops&exintro=1&explaintext=1&exchars=500&exlimit=max&ppprop=disambiguation|wikibase-shortdesc&redirects=1&titles=${encodeURIComponent(resolved)}`;
+                    const vr = await ctx.httpRequest(vUrl);
+                    if (ctx.isStale()) return null;
+                    const pages = vr.ok && vr.data && vr.data.query && vr.data.query.pages;
+                    if (pages) {
+                        const keys = Object.keys(pages);
+                        for (let i = 0; i < keys.length; i++) {
+                            const pg = pages[keys[i]];
+                            if (!pg || ("missing" in pg) || !pg.title) continue;
+                            if (pg.pageprops && "disambiguation" in pg.pageprops) continue;
+                            if (this._isRejectedTitle(ctx, lang, pg.title)) continue;
+                            const shortDesc = (pg.pageprops && pg.pageprops["wikibase-shortdesc"]) || "";
+                            if (this._isMusicArtistPage(pg.title, pg.extract || "", shortDesc, lang, genreTokens, artist)) {
+                                return pg.title;
+                            }
+                        }
+                    }
+                } catch (e) {}
+            }
         }
 
         // Stage 3: Generic search fallback + mandatory music-artist intro verification

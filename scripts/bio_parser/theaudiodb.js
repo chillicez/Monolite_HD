@@ -26,10 +26,14 @@ BioParsers.theaudiodb = {
         const bios = {};
         if (!artistObj || typeof artistObj !== "object") return bios;
 
-        // Collect known languages in preferred order first
+        // Collect known languages in preferred order first.
+        // Note: TheAudioDB stores the base English biography in `strBiography` (not `strBiographyEN`).
         for (let i = 0; i < this._LANG_ORDER.length; i++) {
             const code = this._LANG_ORDER[i];
-            const val = this._cleanText(artistObj[`strBiography${code}`]);
+            const raw = code === "EN"
+                ? (artistObj.strBiographyEN || artistObj.strBiography)
+                : artistObj[`strBiography${code}`];
+            const val = this._cleanText(raw);
             if (val && val.length > 20) {
                 bios[code] = val;
             }
@@ -50,16 +54,45 @@ BioParsers.theaudiodb = {
         return bios;
     },
 
-    _pickArtist(list, targetName) {
+    _matchesGenre(artistObj, genreTokens) {
+        if (!artistObj || !genreTokens || !genreTokens.length) return false;
+        const text = `${artistObj.strGenre || ""} ${artistObj.strStyle || ""}`.toLowerCase();
+        if (!text.trim()) return false;
+        for (let i = 0; i < genreTokens.length; i++) {
+            const g = genreTokens[i];
+            if (g && text.indexOf(g) >= 0) return true;
+        }
+        return false;
+    },
+
+    _pickArtist(list, targetName, genreTokens = []) {
         if (!Array.isArray(list) || !list.length) return null;
         const low = (targetName || "").trim().toLowerCase();
+        if (!low) return null;
+
+        // 1) Exact primary artist name match (highest confidence)
         for (let i = 0; i < list.length; i++) {
             const a = list[i];
-            if (!a) continue;
-            if ((a.strArtist || "").trim().toLowerCase() === low) return a;
-            if ((a.strArtistAlternate || "").trim().toLowerCase() === low) return a;
+            if (a && (a.strArtist || "").trim().toLowerCase() === low) return a;
         }
-        return list[0];
+
+        // 2) Alternate name match (guarded against short-name collisions like "Ado" -> "Adje")
+        for (let i = 0; i < list.length; i++) {
+            const a = list[i];
+            if (!a || !a.strArtistAlternate) continue;
+            const alts = String(a.strArtistAlternate).split(/[,;\/]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+            if (alts.indexOf(low) < 0) continue;
+
+            const hasGenreInfo = !!(a.strGenre || a.strStyle);
+            const hasTrackGenres = Array.isArray(genreTokens) && genreTokens.length > 0;
+            if (hasTrackGenres && hasGenreInfo) {
+                if (this._matchesGenre(a, genreTokens)) return a;
+                continue;
+            }
+            if (low.length >= 5) return a;
+        }
+
+        return null;
     },
 
     async fetch(ctx) {
@@ -84,7 +117,7 @@ BioParsers.theaudiodb = {
                 const r = await ctx.httpRequest(`${base}/search.php?s=${encodeURIComponent(ctx.artist)}`);
                 if (ctx.isStale()) return null;
                 if (r.ok && r.data && Array.isArray(r.data.artists) && r.data.artists.length) {
-                    artistObj = this._pickArtist(r.data.artists, ctx.artist);
+                    artistObj = this._pickArtist(r.data.artists, ctx.artist, ctx.genreTokens);
                 }
             } catch (e) {}
         }

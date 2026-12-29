@@ -21,7 +21,7 @@ BioParsers.nicopedia = {
 
     _DAB_HINT_RE: /(曖昧さ回避|複数の意味を持つ|以下の意味がある|複数の記事が存在|以下のいずれかを指す)/,
 
-    _SKIP_SECTIONS_RE: /^(関連動画|関連静画|関連商品|関連コミュニティ|関連チャンネル|関連項目|関連リンク|外部リンク|脚注|出典|掲示板|ディスコグラフィ|ディスコグラフィー|作品一覧|主な作品|主な楽曲|主な音楽担当作品|参加作品|提供楽曲|ライブ|ツアー|受賞|タイアップ|この記事をもとに新規記事を作成)$/i,
+    _SKIP_SECTIONS_RE: /^(関連動画|関連静画|関連商品|関連マイリスト|関連コミュニティ|関連チャンネル|関連項目|関連リンク|外部リンク|脚注|出典|掲示板|この記事の掲示板.*|ニコニ広告で宣伝された記事|急上昇ワード改|おすすめトレンド|ニコニコニューストピックス|ディスコグラフィ|ディスコグラフィー|作品一覧|主な作品|主な楽曲|主な音楽担当作品|参加作品|提供楽曲|ライブ|ツアー|受賞|タイアップ|この記事をもとに新規記事を作成)$/i,
 
     _decodeEntities(s) {
         if (!s) return "";
@@ -37,7 +37,7 @@ BioParsers.nicopedia = {
     },
 
     _stripTags(html) {
-        return this._decodeEntities(String(html || "").replace(/<[^>]+>/g, " "))
+        return this._decodeEntities(String(html || "").replace(/<[^>]+>/g, ""))
             .replace(/[ \t]+/g, " ")
             .trim();
     },
@@ -47,9 +47,32 @@ BioParsers.nicopedia = {
         const startIdx = fullHtml.search(/<div[^>]+id=["']article["'][^>]*>/i);
         if (startIdx < 0) return "";
         let chunk = fullHtml.slice(startIdx);
-        // Trim footer / comments / related widgets after article body
+
+        // Trim strictly to the matching closing </div> of #article
+        const divRe = /<(\/?)div\b[^>]*>/gi;
+        let depth = 0;
+        let endPos = -1;
+        let dm;
+        while ((dm = divRe.exec(chunk)) !== null) {
+            if (dm[1] === "/") depth--;
+            else depth++;
+            if (depth === 0) {
+                endPos = dm.index + dm[0].length;
+                break;
+            }
+        }
+        if (endPos > 0) {
+            chunk = chunk.slice(0, endPos);
+        }
+
+        // Additional safety cutoff markers in case of unbalanced HTML inside article
         const endPatterns = [
+            /<!--\s*\/\.a-contents\s*-->/i,
             /<!--\s*\/#article\s*-->/i,
+            /<div[^>]+id=["']nicoad_article_pc["']/i,
+            /<div[^>]+class=["'][^"']*a-recommend_article/i,
+            /<div[^>]+class=["'][^"']*st-bbs\b/i,
+            /<div[^>]+id=["']bbs["']/i,
             /<div[^>]+class=["'][^"']*a-article-footer/i,
             /<div[^>]+id=["']article-footer/i,
             /<section[^>]+class=["'][^"']*a-article-bottom/i,
@@ -128,7 +151,7 @@ BioParsers.nicopedia = {
 
     _formatArticle(articleHtml) {
         const out = [];
-        let skipSection = false;
+        let skipLevel = 0;
         let totalLen = 0;
 
         // Walk block elements (h2, h3, p, li) in document order
@@ -141,19 +164,22 @@ BioParsers.nicopedia = {
             if (!text) continue;
 
             if (tag === "h2" || tag === "h3") {
+                const level = tag === "h2" ? 2 : 3;
+                if (skipLevel > 0 && level <= skipLevel) {
+                    skipLevel = 0;
+                }
                 if (this._SKIP_SECTIONS_RE.test(text)) {
-                    skipSection = true;
+                    if (skipLevel === 0 || level < skipLevel) skipLevel = level;
                     continue;
                 }
-                if (tag === "h2") skipSection = false;
-                if (!skipSection) {
+                if (skipLevel === 0) {
                     out.push("## " + text);
                     totalLen += text.length + 4;
                 }
                 continue;
             }
 
-            if (skipSection) continue;
+            if (skipLevel > 0) continue;
             // Skip table-of-contents anchor list items (<a href="#...">)
             if (tag === "li" && /^\s*<a\b[^>]+href=["']#/i.test(rawInner)) continue;
             if (text.length < 2) continue;
@@ -190,11 +216,36 @@ BioParsers.nicopedia = {
         return true;
     },
 
-    async _fetchPage(ctx, url) {
+    _extractRedirectUrl(html) {
+        if (!html) return "";
+        let target = "";
+        const metaMatch = html.match(/<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*url=([^"'>\s]+)/i);
+        if (metaMatch && metaMatch[1]) {
+            target = metaMatch[1].trim();
+        } else {
+            const jsMatch = html.match(/location\.replace\(\s*['"]([^'"]+)['"]\s*\)/i);
+            if (jsMatch && jsMatch[1]) target = jsMatch[1].trim();
+        }
+        if (!target) return "";
+        if (target.startsWith("/a/")) {
+            target = `https://dic.nicovideo.jp${target}`;
+        }
+        return /^https:\/\/dic\.nicovideo\.jp\/a\/[^\s"'<>]+$/i.test(target) ? target : "";
+    },
+
+    async _fetchPage(ctx, url, depth = 0) {
         const r = await ctx.httpRequestText(url, { "Accept": "text/html,application/xhtml+xml" });
         if (ctx.isStale() || !r.ok || !r.text) return null;
         const articleHtml = this._extractArticleHtml(r.text);
-        if (!articleHtml) return null;
+        if (!articleHtml) {
+            if (depth < 2) {
+                const redirUrl = this._extractRedirectUrl(r.text);
+                if (redirUrl && redirUrl !== url) {
+                    return await this._fetchPage(ctx, redirUrl, depth + 1);
+                }
+            }
+            return null;
+        }
         const titleMatch = r.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
         const pageTitle = titleMatch ? this._stripTags(titleMatch[1]) : ctx.artist;
         return { url: url, title: pageTitle, articleHtml: articleHtml };

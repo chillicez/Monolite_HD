@@ -71,11 +71,10 @@ BioParsers.musicbrainz = {
     async _resolveArtistIdFromWikidata(ctx, qid) {
         if (!qid) return "";
         try {
-            const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(qid)}&props=claims&format=json`;
+            const url = `https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=${encodeURIComponent(qid)}&property=P434&format=json`;
             const r = await ctx.httpRequest(url);
-            if (ctx.isStale() || !r.ok || !r.data || !r.data.entities) return "";
-            const ent = r.data.entities[qid];
-            const p434 = ent && ent.claims && ent.claims.P434 && ent.claims.P434[0];
+            if (ctx.isStale() || !r.ok || !r.data || !r.data.claims) return "";
+            const p434 = r.data.claims.P434 && r.data.claims.P434[0];
             const val = p434 && p434.mainsnak && p434.mainsnak.datavalue && p434.mainsnak.datavalue.value;
             return this._isUuid(val) ? val : "";
         } catch (e) {

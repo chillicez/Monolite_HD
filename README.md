@@ -18,7 +18,7 @@
   - 键盘导航（`Ctrl+A` / `Delete` / `Enter` / 方向键 / `PgUp` / `PgDn`）及完整 foobar2000 原生右键菜单。
 - **Biography（歌手简介）**：
   - 模块化多源支持：内置 Wikipedia（中文 / 日文 / 英文，支持音乐艺人校验与消歧义页匹配）、**TheAudioDB**（支持多语言切换按钮）、**bgm.tv**、**NicoNico Pedia（ニコニコ大百科）**、Last.fm（需自备 API Key）以及仅本地缓存。自动剥离 `feat.` / `featuring` 合作后缀只检索主艺人。
-  - 统一聚合 **MusicBrainz**（优先通过 `MUSICBRAINZ_ARTISTID` / `ALBUMID` / `RELEASEGROUPID` 直连）与 **Discogs**（支持 `DISCOGS_ARTIST_ID` / `RELEASE_ID` 及个人 Access Token）结构化信息作为简介头，并在右上角提供可点击的来源与 `MusicBrainz` / `Discogs` 按钮。
+  - 统一聚合 **MusicBrainz**（优先通过 `MUSICBRAINZ_ARTISTID` / `ALBUMID` / `RELEASEGROUPID` 直连）与 **Discogs**（需自备个人 Access Token，支持 `DISCOGS_ARTIST_ID` / `RELEASE_ID`）结构化信息作为简介头，并在右上角提供可点击的来源与 `MusicBrainz` / `Discogs` 按钮。
   - 缓存统一保存在 `%APPDATA%\foobar2000-v2\mono_lite_HD_cache\biography\<首字母>\<艺人名>\`（按不同来源后缀区分，跨来源自动复用艺人图片）。右键菜单支持 `Clear Artist Image`、`Clear Artist Biography`、`Mark Biography as Incorrect`（跳过错误页面）、`Reset Incorrect Marks` 及 `Disable Biography Lookup`。
 - **Library（媒体库）**：内置四模式目录树（按艺人/专辑、按专辑、按流派/艺人、按文件夹），支持关键词/查询语法筛选与双击播放。
 - **Lyrics（歌词）**：无缝嵌入原生 **ESLyric** 歌词面板。

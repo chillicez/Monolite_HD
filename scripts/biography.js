@@ -163,6 +163,20 @@ const BiographyView = {
         }
     },
 
+    _resetResultState() {
+        this.loading = false;
+        this.bioText = "";
+        this.bioSource = "";
+        this.bioSourceUrl = "";
+        this.mbUrl = "";
+        this.discogsUrl = "";
+        this.bioLangs = {};
+        this.activeBioLang = "";
+        this.bioMetaHeader = "";
+        this.artistImg = null;
+        this.scrollY = 0;
+    },
+
     _setDisabled(disabled) {
         const flag = !!disabled;
         try {
@@ -172,16 +186,8 @@ const BiographyView = {
             this._loadToken++;
             this._hasPending = false;
             this._pendingTrack = null;
-            this.loading = false;
+            this._resetResultState();
             this.bioSource = "Disabled";
-            this.bioSourceUrl = "";
-            this.mbUrl = "";
-            this.discogsUrl = "";
-            this.bioLangs = {};
-            this.activeBioLang = "";
-            this.bioMetaHeader = "";
-            this.artistImg = null;
-            this.scrollY = 0;
             this.bioText = "Artist biography lookup is disabled.\n\nRight-click -> uncheck \"Disable Biography Lookup\" to re-enable.";
             this._setParagraphs(this.bioText);
             window.Repaint();
@@ -258,7 +264,7 @@ const BiographyView = {
         try {
             val = utils.InputBox(
                 window.ID,
-                "Enter your Discogs Personal Access Token (leave empty for anonymous mode):\n\nGenerate at: https://www.discogs.com/settings/developers",
+                "Enter your Discogs Personal Access Token (required by Discogs API; leave empty to disable Discogs):\n\nGenerate at: https://www.discogs.com/settings/developers",
                 "Discogs Personal Access Token",
                 cur,
                 false
@@ -271,21 +277,17 @@ const BiographyView = {
         try {
             window.SetProperty(this.DISCOGS_TOKEN_PROP, val);
         } catch (e) {}
+        if (val !== cur.trim()) {
+            this._artistAggCache = null;
+            if (this.currentArtist && !this._isDisabled()) {
+                this._refreshOnline();
+            }
+        }
     },
 
     _reloadCurrent() {
         this._loadToken++;
-        this.scrollY = 0;
-        this.bioText = "";
-        this.bioSource = "";
-        this.bioSourceUrl = "";
-        this.mbUrl = "";
-        this.discogsUrl = "";
-        this.bioLangs = {};
-        this.activeBioLang = "";
-        this.bioMetaHeader = "";
-        this.artistImg = null;
-        this.loading = false;
+        this._resetResultState();
         this.currentArtist = "";
         this.onTrackChanged(this.metadb, true);
         window.Repaint();
@@ -371,8 +373,8 @@ const BiographyView = {
     _normalizeArtistName(raw) {
         const orig = String(raw || "").trim();
         if (!orig || orig === "?") return "";
-        let s = orig.replace(/\s*[\(\[（【]?\s*\b(?:(?:feat|ft)\.\s*\S|(?:feat|featuring|ft)\s+\S)[\s\S]*$/i, "").trim();
-        s = s.replace(/[\s,\-\/&+]+$/, "").trim();
+        let s = orig.replace(/\s*[\(\[（【]?\s*\b(?:(?:feat|ft)\.(?:\s+\S[\s\S]*|\s*$)|(?:feat|featuring|ft)\s+\S[\s\S]*)$/i, "").trim();
+        s = s.replace(/(?:[\s,\/&]+|\s+[-–—]+)+$/, "").trim();
         return s || orig;
     },
 
@@ -384,15 +386,8 @@ const BiographyView = {
         if (this._isDisabled()) {
             this._loadToken++;
             this.currentArtist = m ? this._normalizeArtistName(this.tfArtist.EvalWithMetadb(m)) : "";
-            this.loading = false;
+            this._resetResultState();
             this.bioSource = "Disabled";
-            this.bioSourceUrl = "";
-            this.mbUrl = "";
-            this.discogsUrl = "";
-            this.bioLangs = {};
-            this.activeBioLang = "";
-            this.bioMetaHeader = "";
-            this.artistImg = null;
             this.bioText = "Artist biography lookup is disabled.\n\nRight-click -> uncheck \"Disable Biography Lookup\" to re-enable.";
             this._setParagraphs(this.bioText);
             this._repaintIfVisible();
@@ -401,12 +396,8 @@ const BiographyView = {
         if (!m) {
             this._loadToken++;
             this.currentArtist = "";
+            this._resetResultState();
             this.bioText = "No track selected. Play or select a track to view artist biography and photo.";
-            this.bioSource = "";
-            this.bioSourceUrl = "";
-            this.mbUrl = "";
-            this.artistImg = null;
-            this.loading = false;
             this._setParagraphs(this.bioText);
             this._repaintIfVisible();
             return;
@@ -416,12 +407,8 @@ const BiographyView = {
         if (!artist) {
             this._loadToken++;
             this.currentArtist = "";
+            this._resetResultState();
             this.bioText = "No artist metadata available for this track.";
-            this.bioSource = "";
-            this.bioSourceUrl = "";
-            this.mbUrl = "";
-            this.artistImg = null;
-            this.loading = false;
             this._setParagraphs(this.bioText);
             this._repaintIfVisible();
             return;
@@ -429,14 +416,7 @@ const BiographyView = {
         if (!forceCheck && artist === this.currentArtist && this.bioText) return;
 
         this.currentArtist = artist;
-        this.scrollY = 0;
-        this.artistImg = null;
-        this.bioSourceUrl = "";
-        this.mbUrl = "";
-        this.discogsUrl = "";
-        this.bioLangs = {};
-        this.activeBioLang = "";
-        this.bioMetaHeader = "";
+        this._resetResultState();
 
         const src = this._getSource();
         const token = ++this._loadToken;
@@ -552,7 +532,8 @@ const BiographyView = {
             discogsUrl: (dgRes.discogsUrl && !ctx.isRejectedUrl(dgRes.discogsUrl)) ? dgRes.discogsUrl : "",
             discogsProfile: dgRes.profile || ""
         };
-        if (!ctx.isStale()) {
+        const hasAnyMeta = !!(agg.metaHeader || agg.mbUrl || agg.discogsUrl || agg.discogsProfile);
+        if (!ctx.isStale() && hasAnyMeta) {
             this._writeArtistAggMeta(ctx.artist, agg);
         }
         return agg;
@@ -729,14 +710,8 @@ const BiographyView = {
 
     _applyError(sourceLabel, message) {
         if (this.disposed) return;
-        this.loading = false;
+        this._resetResultState();
         this.bioSource = sourceLabel;
-        this.bioSourceUrl = "";
-        this.mbUrl = "";
-        this.discogsUrl = "";
-        this.bioLangs = {};
-        this.activeBioLang = "";
-        this.bioMetaHeader = "";
         this.bioText = message;
         this._setParagraphs(this.bioText);
         this._repaintIfVisible();
@@ -1283,39 +1258,27 @@ const BiographyView = {
         if (!this._isSafeHttpUrl(imgUrl) || typeof http === "undefined" || typeof http.DownloadAsync !== "function") {
             return fallbackLocal();
         }
-        const tmpDest = `${dest}.tmp`;
-        this._deleteFileSafe(tmpDest);
         try {
             let task = null;
             try {
-                task = http.DownloadAsync(imgUrl, tmpDest, {
+                // JSplitter's DownloadAsync writes to a unique temp file and atomically replaces dest on commit
+                task = http.DownloadAsync(imgUrl, dest, {
                     Headers: { "User-Agent": this.USER_AGENT },
                     Timeout: 15000
                 });
             } catch (e) {
-                task = http.DownloadAsync(imgUrl, tmpDest);
+                task = http.DownloadAsync(imgUrl, dest);
             }
             await task.Result;
             if (this._isStale(artist, token)) {
-                this._deleteFileSafe(tmpDest);
                 return null;
             }
-            if (utils.IsFile(tmpDest)) {
-                let sizeOk = true;
-                try {
-                    if (!this._fso) this._fso = new ActiveXObject("Scripting.FileSystemObject");
-                    sizeOk = this._fso.GetFile(tmpDest).Size > 256;
-                } catch (e) {}
-                if (sizeOk && this._moveFileSafe(tmpDest, dest)) {
-                    const im = gdi.Image(dest);
-                    if (im && im.Width > 0) return im;
-                } else {
-                    this._deleteFileSafe(tmpDest);
-                }
+            if (utils.IsFile(dest)) {
+                const im = gdi.Image(dest);
+                if (im && im.Width > 0) return im;
+                this._deleteFileSafe(dest);
             }
-        } catch (e) {
-            this._deleteFileSafe(tmpDest);
-        }
+        } catch (e) {}
         return fallbackLocal();
     },
 
@@ -1821,7 +1784,7 @@ const BiographyView = {
         if (this.currentArtist) {
             menu.AppendMenuItem(MF_STRING, 4, "Clear Artist Image");
             menu.AppendMenuItem(MF_STRING, 5, "Clear Artist Biography");
-            menu.AppendMenuItem((this.bioSourceUrl || this.bioText) ? MF_STRING : (MF_STRING | MF_GRAYED), 7, "Mark Biography as Incorrect");
+            menu.AppendMenuItem(this.bioSourceUrl ? MF_STRING : (MF_STRING | MF_GRAYED), 7, "Mark Biography as Incorrect");
             if (hasRejected) {
                 menu.AppendMenuItem(MF_STRING, 8, "Reset Incorrect Marks");
             }
@@ -1830,7 +1793,7 @@ const BiographyView = {
 
         menu.AppendMenuSeparator();
         if (this.currentArtist) {
-            menu.AppendMenuItem(MF_STRING, 2, `Copy Artist Name (${this.currentArtist})`);
+            menu.AppendMenuItem(MF_STRING, 2, `Copy Artist Name (${this.currentArtist.replace(/&/g, "&&")})`);
         }
         menu.AppendMenuItem(MF_STRING, 3, "Set Last.fm API Key...");
         menu.AppendMenuItem(MF_STRING, 9, "Set Discogs Personal Access Token...");
@@ -1874,14 +1837,9 @@ const BiographyView = {
             return;
         }
         const token = ++this._loadToken;
+        this._resetResultState();
         this.loading = true;
         this.bioSource = "Online";
-        this.bioSourceUrl = "";
-        this.mbUrl = "";
-        this.discogsUrl = "";
-        this.bioLangs = {};
-        this.activeBioLang = "";
-        this.bioMetaHeader = "";
         this.bioText = `Refreshing biography for "${artist}"...`;
         this._setParagraphs(this.bioText);
         window.Repaint();

@@ -58,8 +58,11 @@ BioParsers.bgmtv = {
                     return p;
                 }
             }
-            if (!fallback && (nameLow.indexOf(low) >= 0 || low.indexOf(nameLow) >= 0)) {
-                fallback = p;
+            if (!fallback && nameLow && low.length >= 2) {
+                const lenRatio = Math.min(nameLow.length, low.length) / Math.max(nameLow.length, low.length);
+                if (lenRatio >= 0.5 && (nameLow.indexOf(low) >= 0 || low.indexOf(nameLow) >= 0)) {
+                    fallback = p;
+                }
             }
         }
         return fallback;
