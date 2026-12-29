@@ -273,9 +273,14 @@ const Shell = {
             {
                 id: "btn_prev",
                 x: prevX, y: trY, w: trW, h: trH,
-                tip: "Previous",
+                tip: "Previous (restarts current track after 5 s)",
                 getImg: (hov) => SkinImages.getResized(hov ? "prev_h.png" : "prev.png", trW, trH),
-                onClick: () => fb.Prev()
+                onClick: () => {
+                    // Past 5 s of the current track (playing or paused): restart this track.
+                    // Within the first 5 s (or when stopped): go to the previous track.
+                    if (fb.IsPlaying && fb.PlaybackTime > 5) fb.PlaybackTime = 0;
+                    else fb.Prev();
+                }
             },
             {
                 id: "btn_play",
