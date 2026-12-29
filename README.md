@@ -42,11 +42,11 @@
 | --- | --- | --- | --- | --- |
 | **foobar2000 2.x (x64)** | `foobar2000.exe` | **必需** | [官网下载](https://www.foobar2000.org/download)（官方主程序） | 64 位主程序（实测 v2.25.9 x64） |
 | **Columns UI** | `foo_ui_columns` | **必需** | [GitHub Releases](https://github.com/reupen/columns_ui/releases) | 承载布局预设，并提供侧栏 `Playlist switcher` 面板 |
-| **JSplitter** | `foo_uie_jsplitter` | **必需** | [GitHub Releases](https://github.com/marc2k3/foo_uie_jsplitter/releases)（实测 v4.4.8） | 根容器与脚本引擎 |
-| **ESLyric** | `foo_uie_eslyric` | **推荐** | [GitHub Releases](https://github.com/TT-Reborn/foo_uie_eslyric/releases) | 提供 `lyrics` 标签页原生歌词显示；未装时显示提示页 |
+| **JSplitter** | `foo_uie_jsplitter` | **必需** | [GitHub](https://github.com/dima-lur/jsplitter)（实测 v4.4.8） | 根容器与脚本引擎 |
+| **ESLyric** | `foo_uie_eslyric` | **推荐** | [GitHub Releases](https://github.com/ESLyric/release) | 提供 `lyrics` 标签页原生歌词显示；未装时显示提示页 |
 | **Quick Search Toolbar** | `foo_quicksearch` | **推荐** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_quicksearch) | 提供侧栏顶部实时搜索框；未装时回退为弹窗搜索按钮 |
 | **Playback Statistics** | `foo_playcount` | **推荐** | [foobar2000 官方组件库](https://www.foobar2000.org/components/view/foo_playcount)（官方出品） | 提供 `%rating%` 星级评分与 `%play_count%` 基础播放次数 |
-| **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | [GitHub Releases](https://github.com/kbuffett/foo_enhanced_playcount/releases) | 提供 `%recorded_play_count%`（最新 beta 版）与 `%lastfm_play_count%`，聚合 Last.fm / ListenBrainz 在线与本地播放次数 |
+| **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_enhanced_playcount) | 提供 `%recorded_play_count%`（最新 beta 版）与 `%lastfm_play_count%`，聚合 Last.fm / ListenBrainz 在线与本地播放次数 |
 
 > 本主题不依赖旧版 32 位插件（PSS / ELPlaylist / WSH），也无需安装 Spider Monkey Panel 或 Lyrics3。
 
