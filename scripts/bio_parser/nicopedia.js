@@ -13,7 +13,7 @@ BioParsers.nicopedia = {
     label: "NicoNico Pedia",
     MAX_BIO_CHARS: 5000,
 
-    _MUSIC_ARTIST_RE: /(ミュージシャン|音楽家|歌手|シンガーソングライター|シンガー|ボーカリスト|ヴォーカリスト|作曲家|作曲者|作詞家|作詞者|編曲家|編曲者|コンポーザー|アレンジャー|トラックメイカー|サウンドクリエイター|ギタリスト|ベーシスト|ドラマー|ピアニスト|キーボーディスト|ラッパー|音楽プロデューサー|サウンドプロデューサー|演奏家|指揮者|声楽家|ボカロP|ボーカロイドP|ボカロプロデューサー|VOCALOIDプロデューサー|歌い手|演奏してみた|同人音楽|東方アレンジ|音楽サークル|バンド|ロックバンド|メタルバンド|音楽ユニット|音楽グループ|アイドルグループ|ボーカルグループ|コーラスグループ|オーケストラ|楽団|DJ|(?:オリジナル曲|楽曲)(?:を|の)(?:発表|投稿|制作|作成|作曲)|(?:VOCALOID|ボカロ|ボーカロイド|UTAU|CeVIO|Synthesizer\s*V)[^。\n]{0,25}(?:動画投稿者|投稿者|プロデューサー|P)|\b(?:musicians?|singers?|vocalists?|songwriters?|composers?|rappers?|djs?|guitarists?|bassists?|drummers?|pianists?|bands?|musical groups?|record producers?|music producers?)\b)/gi,
+    _MUSIC_ARTIST_RE: /(ミュージシャン|音楽家|音楽クリエイター|サウンドクリエイター|歌手|シンガーソングライター|シンガー|バーチャルシンガー|バーチャルアーティスト|Vシンガー|Vsinger|ボーカリスト|ヴォーカリスト|作曲家|作曲者|作詞家|作詞者|編曲家|編曲者|コンポーザー|アレンジャー|トラックメイカー|ビートメイカー|リミキサー|ギタリスト|ベーシスト|ドラマー|ピアニスト|キーボーディスト|ヴァイオリニスト|バイオリニスト|チェリスト|ヴィオリスト|フルーティスト|サクソフォニスト|トランペッター|ハーピスト|オルガニスト|パーカッショニスト|マルチインストゥルメンタリスト|奏者|演奏者|演奏家|指揮者|声楽家|ソプラノ|メゾソプラノ|テノール|バリトン|オペラ歌手|シャンソン歌手|演歌歌手|民謡歌手|箏曲家|筝曲家|ラッパー|音楽プロデューサー|サウンドプロデューサー|ボカロP|ボーカロイドP|ボカロプロデューサー|VOCALOIDプロデューサー|歌い手|歌ってみた|演奏してみた|弾いてみた|同人音楽|同人サークル|東方アレンジ|音楽サークル|バンド|ロックバンド|メタルバンド|ガールズバンド|ヴィジュアル系|ビジュアル系|音楽ユニット|ロックユニット|ポップユニット|音楽グループ|音楽デュオ|ボーカルデュオ|フォークデュオ|アイドルグループ|アイドルユニット|アイドル歌手|アイドル|声優ユニット|声優|ボーカルグループ|ボーカルユニット|ボーイズグループ|ガールズグループ|ダンス&ボーカルグループ|ダンス&ボーカルユニット|コーラスグループ|ソロプロジェクト|音楽プロジェクト|ソロアーティスト|音楽アーティスト|ヒップホップアーティスト|音楽制作|音楽集団|音楽活動|劇伴|ゲーム音楽|アニソン|アニメソング|合唱団|吹奏楽団|管弦楽団|交響楽団|室内楽団|オーケストラ|楽団|カルテット|クインテット|アンサンブル|DJ|(?:オリジナル曲|楽曲)(?:を|の)(?:発表|投稿|制作|作成|作曲)|(?:VOCALOID|ボカロ|ボーカロイド|UTAU|CeVIO|Synthesizer\s*V)[^。\n]{0,25}(?:動画投稿者|投稿者|プロデューサー|P)|\b(?:musicians?|singers?|vocalists?|songwriters?|composers?|lyricists?|arrangers?|rappers?|beatmakers?|remixers?|djs?|guitarists?|bassists?|drummers?|pianists?|bands?|musical groups?|record producers?|music producers?|voice actors?|voice actresses?|virtual singers?|vsingers?)\b)/gi,
 
     _NON_ARTIST_TITLE_RE: /(\(|（)(曲|楽曲|シングル|アルバム|映画|アニメ|ゲーム|漫画|小説|キャラクター|登場人物|地名|用語|曖昧さ回避|album|song|single|film|anime|game)(\)|）)/i,
 
@@ -21,7 +21,7 @@ BioParsers.nicopedia = {
 
     _DAB_HINT_RE: /(曖昧さ回避|複数の意味を持つ|以下の意味がある|複数の記事が存在|以下のいずれかを指す)/,
 
-    _SKIP_SECTIONS_RE: /^(関連動画|関連静画|関連商品|関連マイリスト|関連コミュニティ|関連チャンネル|関連項目|関連リンク|外部リンク|脚注|出典|掲示板|この記事の掲示板.*|ニコニ広告で宣伝された記事|急上昇ワード改|おすすめトレンド|ニコニコニューストピックス|ディスコグラフィ|ディスコグラフィー|作品一覧|主な作品|主な楽曲|主な音楽担当作品|参加作品|提供楽曲|ライブ|ツアー|受賞|タイアップ|この記事をもとに新規記事を作成)$/i,
+    _SKIP_SECTIONS_RE: /(関連|投稿動画一覧)|^(外部リンク|脚注|出典|掲示板|この記事の掲示板.*|ニコニ広告で宣伝された記事|急上昇ワード改|おすすめトレンド|ニコニコニューストピックス|ディスコグラフィ|ディスコグラフィー|作品一覧|主な作品|主な楽曲|主な音楽担当作品|参加作品|提供楽曲|ライブ|ツアー|受賞|タイアップ|この記事をもとに新規記事を作成)$/i,
 
     _decodeEntities(s) {
         if (!s) return "";
@@ -209,7 +209,7 @@ BioParsers.nicopedia = {
     _isVerifiedMusicArtist(title, text) {
         if (!text || text.length < 30) return false;
         if (this._NON_ARTIST_TITLE_RE.test(title || "")) return false;
-        const head = text.slice(0, 700);
+        const head = text.slice(0, 1200);
         const hits = this._countMusicHits(head);
         if (hits === 0) return false;
         if (this._NON_ARTIST_INTRO_RE.test(head.slice(0, 260)) && hits < 2) return false;

@@ -27,6 +27,15 @@
 
 ---
 
+## 界面截图
+
+| ![播放列表展开](screenshots/foo_tracklist_expand.jpg) | ![播放列表折叠](screenshots/foo_tracklist_collapse.jpg) |
+| :---: | :---: |
+|![艺术家简介](screenshots/foo_bio.jpg)|![Cover](screenshots/foo_cover.jpg)|
+|![歌词面板](screenshots/foo_lyric.jpg)|![quick search和playlist切换](screenshots/foo_sidebar.jpg)|
+
+---
+
 ## 二、依赖组件（均需 64 位 x64 版本）
 
 | 插件 | 文件名 | 级别 | 说明 |

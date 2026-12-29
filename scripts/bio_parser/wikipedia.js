@@ -16,11 +16,11 @@ BioParsers.wikipedia = {
     _SKIP_SECTIONS_RE: /^(history|career|biography|background|early life|timeline|chronology|members|band members|current members|former members|past members|lineup|personnel|discography|filmography|videography|works|tours|concert tours|awards|awards and nominations|references|external links|see also|notes|further reading|bibliography|footnotes|sources|citations|gallery|略歴|略历|来歴|経歴|沿革|歴史|历史|歷史|演艺经历|演藝經歷|发展历程|發展歷程|生平|经历|經歷|组合历史|团体历史|成员|成員|现成员|前成员|メンバー|現メンバー|旧メンバー|元メンバー|現在のメンバー|過去のメンバー|作品|主要作品|音乐作品|音樂作品|专辑|專輯|单曲|單曲|唱片|获奖|獲獎|奖项|獎項|荣誉|榮譽|演出|出演|演唱会|演唱會|参考文献|参考资料|參考資料|外部链接|外部連結|参见|參見|注释|註釋|注釈|脚注|腳註|関連項目|外部リンク|出典|ギャラリー|ディスコグラフィ|ディスコグラフィー|作品一覧|受賞|ライブ|公演|コンサート|ツアー|タイアップ)$/i,
 
     // Trilingual music-artist verification patterns (prevents matching unrelated objects/concepts)
-    _MUSIC_ARTIST_EN_RE: /\b(musicians?|singers?|vocalists?|songwriters?|composers?|rappers?|djs?|disc jockeys?|record producers?|music producers?|guitarists?|bassists?|drummers?|pianists?|keyboardists?|violinists?|cellists?|saxophonists?|trumpeters?|multi-instrumentalists?|conductors?|bands?|musical groups?|music groups?|rock groups?|pop groups?|metal groups?|musical duos?|musical trios?|quartets?|quintets?|ensembles?|orchestras?|choirs?|idol groups?|boy bands?|girl groups?|supergroups?|recording artists?|music artists?)\b/gi,
-    _MUSIC_ARTIST_ZH_RE: /(音乐人|音樂人|音乐家|音樂家|歌手|唱作人|作曲家|作词家|作詞家|编曲|編曲|主唱|吉他手|贝斯手|貝斯手|鼓手|键盘手|鍵盤手|钢琴家|鋼琴家|小提琴手|小提琴家|说唱|說唱|饶舌|饒舌|音乐制作人|音樂製作人|唱片骑师|乐队|樂隊|乐团|樂團|音乐团体|音樂團體|女子团体|女子團體|男子团体|男子團體|偶像团体|偶像團體|音乐组合|音樂組合|合唱团|合唱團|交响乐团|交響樂團|管弦乐团|管弦樂團)/g,
-    _MUSIC_ARTIST_JA_RE: /(ミュージシャン|音楽家|歌手|シンガーソングライター|シンガー|ボーカリスト|ヴォーカリスト|作曲家|作詞家|編曲家|ギタリスト|ベーシスト|ドラマー|ピアニスト|キーボーディスト|ラッパー|音楽プロデューサー|サウンドプロデューサー|演奏家|指揮者|声楽家|ボカロP|歌い手|バンド|音楽ユニット|音楽グループ|アイドルグループ|ボーカルグループ|コーラスグループ|オーケストラ|楽団)/g,
-    _NON_ARTIST_TITLE_RE: /[(\uff08](?:(?:[^)\uff09]*\b)?(?:album|ep|single|song|track|composition|film|movie|tv series|television|video game|game|novel|book|manga|anime|comic|magazine|newspaper|software|company|disambiguation)\b|(?:\d{4}年[的の]?)?(?:专辑|專輯|单曲|單曲|歌曲|电影|電影|电视剧|電視劇|游戏|遊戲|小说|小說|漫画|漫畫|动画|動畫|消歧义|消歧義|アルバム|シングル|曲|楽曲|映画|テレビドラマ|ゲーム|小説|漫画|アニメ|曖昧さ回避)(?=[)\uff09\s]|$))/i,
-    _NON_ARTIST_DESC_RE: /\b(an?\s+|the\s+)?(studio\s+|live\s+|compilation\s+|debut\s+)?(album|ep|single|song|track|film|movie|novel|book|video game|television series|tv series|episode)\b|\b(album|song|single|ep)\s+by\b|的(专辑|專輯|单曲|單曲|歌曲|唱片|电影|電影)|の(アルバム|シングル|楽曲|曲|映画)/i,
+    _MUSIC_ARTIST_EN_RE: /\b(musicians?|singers?|vocalists?|songwriters?|composers?|lyricists?|arrangers?|orchestrators?|rappers?|emcees?|beatmakers?|remixers?|turntablists?|djs?|disc jockeys?|record producers?|music producers?|sound designers?|music directors?|musical directors?|guitarists?|bassists?|drummers?|pianists?|keyboardists?|synthesists?|violinists?|cellists?|saxophonists?|trumpeters?|organists?|harpists?|flutists?|flautists?|clarinetists?|oboists?|bassoonists?|trombonists?|percussionists?|banjoists?|mandolinists?|accordionists?|harpsichordists?|lutists?|sitarists?|multi-instrumentalists?|instrumentalists?|virtuosos?|conductors?|bandleaders?|concertmasters?|frontm[ae]n|frontwom[ae]n|sopranos?|mezzo-sopranos?|contraltos?|tenors?|baritones?|divas?|chanteuses?|crooners?|balladeers?|troubadours?|voice actors?|voice actresses?|virtual singers?|vsingers?|vocaloid producers?|utaite|bands?|big bands?|brass bands?|supergroups?|boy bands?|girl groups?|idol groups?|quartets?|quintets?|sextets?|septets?|octets?|ensembles?|chamber ensembles?|orchestras?|choirs?|a cappella groups?|recording artists?|music artists?|(?:musical|music|solo|side|recording)\s+(?:projects?|groups?|duos?|trios?|acts?|collectives?|performers?)|(?:pop|j-pop|k-pop|japanese|korean|teen|virtual)\s+idols?|(?:rock|pop|metal|punk|jazz|folk|indie|electronic|synth-pop|hip[- ]hop|rap|r&b|soul|country|ambient|noise|post-rock|shoegaze|industrial|techno|house|trance|reggae|ska|blues|classical|chamber|vocal|acoustic|alternative)\s+(?:bands?|groups?|duos?|trios?|acts?|artists?|projects?|collectives?|ensembles?|outfits?))\b/gi,
+    _MUSIC_ARTIST_ZH_RE: /(音乐人|音樂人|音乐家|音樂家|音乐创作者|音樂創作者|歌手|歌唱家|声乐家|聲樂家|唱作人|歌姬|歌姫|歌星|歌王|歌后|唱见|唱見|虚拟歌手|虛擬歌手|虚拟主播|虛擬主播|偶像|声优|聲優|配音员|配音員|作曲家|作曲人|作曲者|作词家|作詞家|作词人|作詞人|作词者|作詞者|词曲作者|詞曲作者|词曲作家|詞曲作家|词曲创作|詞曲創作|编曲家|編曲家|编曲人|編曲人|编曲|編曲|主唱|吉他手|贝斯手|貝斯手|鼓手|键盘手|鍵盤手|钢琴家|鋼琴家|小提琴手|小提琴家|大提琴手|大提琴家|中提琴家|演奏家|独奏家|獨奏家|指挥家|指揮家|男高音|女高音|男中音|女中音|男低音|女低音|管风琴|管風琴|竖琴|豎琴|萨克斯|薩克斯|手风琴|手風琴|古筝|古箏|古琴|二胡|琵琶|尺八|三味线|三味線|说唱|說唱|饶舌|饒舌|音乐制作人|音樂製作人|唱片制作人|唱片製作人|配乐家|配樂家|配乐师|配樂師|电影配乐|電影配樂|游戏配乐|遊戲配樂|唱片骑师|乐队|樂隊|乐团|樂團|地下乐团|地下樂團|室内乐团|室內樂團|爱乐乐团|愛樂樂團|重奏团|重奏團|四重奏|三重奏|二重唱|二重奏|音乐团体|音樂團體|女子团体|女子團體|男子团体|男子團體|偶像团体|偶像團體|说唱团体|說唱團體|嘻哈团体|嘻哈團體|嘻哈组合|嘻哈組合|男团|男團|女团|女團|唱跳组合|唱跳組合|演唱组合|演唱組合|声乐组合|聲樂組合|音乐组合|音樂組合|音乐企划|音樂企劃|音乐项目|音樂項目|个人企划|個人企劃|同人音乐|同人音樂|音乐社团|音樂社團|电子音乐|電子音樂|独立音乐|獨立音樂|视觉系|視覺系|音乐剧演员|音樂劇演員|合唱团|合唱團|交响乐团|交響樂團|管弦乐团|管弦樂團)/g,
+    _MUSIC_ARTIST_JA_RE: /(ミュージシャン|音楽家|音楽クリエイター|サウンドクリエイター|歌手|シンガーソングライター|シンガー|バーチャルシンガー|バーチャルアーティスト|Vシンガー|Vsinger|ボーカリスト|ヴォーカリスト|作曲家|作曲者|作詞家|作詞者|編曲家|編曲者|コンポーザー|アレンジャー|トラックメイカー|ビートメイカー|リミキサー|ギタリスト|ベーシスト|ドラマー|ピアニスト|キーボーディスト|ヴァイオリニスト|バイオリニスト|チェリスト|ヴィオリスト|フルーティスト|サクソフォニスト|トランペッター|ハーピスト|オルガニスト|パーカッショニスト|マルチインストゥルメンタリスト|奏者|演奏者|演奏家|指揮者|声楽家|ソプラノ|メゾソプラノ|テノール|バリトン|オペラ歌手|シャンソン歌手|演歌歌手|民謡歌手|箏曲家|筝曲家|ラッパー|音楽プロデューサー|サウンドプロデューサー|ボカロP|ボーカロイドP|ボカロプロデューサー|VOCALOIDプロデューサー|歌い手|歌ってみた|演奏してみた|バンド|ガールズバンド|ヴィジュアル系|ビジュアル系|音楽ユニット|ロックユニット|ポップユニット|音楽グループ|音楽デュオ|ボーカルデュオ|フォークデュオ|アイドルグループ|アイドルユニット|アイドル歌手|アイドル|声優ユニット|声優|ボーカルグループ|ボーカルユニット|ボーイズグループ|ガールズグループ|ダンス&ボーカルグループ|ダンス&ボーカルユニット|コーラスグループ|ソロプロジェクト|音楽プロジェクト|ソロアーティスト|音楽アーティスト|ヒップホップアーティスト|音楽制作|音楽集団|音楽サークル|同人音楽|同人サークル|東方アレンジ|音楽活動|劇伴|ゲーム音楽|アニソン|アニメソング|合唱団|吹奏楽団|管弦楽団|交響楽団|室内楽団|オーケストラ|楽団|カルテット|クインテット|アンサンブル|ピアノトリオ|ジャズトリオ|音楽トリオ|DJ)/g,
+    _NON_ARTIST_TITLE_RE: /[(\uff08](?:(?:[^)\uff09]*\b)?(?:album|ep|single|song|track|composition|film|movie|tv series|television|video game|game|novel|book|manga|anime|comic|magazine|newspaper|software|company|disambiguation)\b|(?:\d{4}年[的の]?)?(?:专辑|專輯|单曲|單曲|歌曲|电影|電影|电视剧|電視劇|游戏|遊戲|小说|小說|漫画|漫畫|动画|動畫|消歧义|消歧義|アルバム|シングル|曲|楽曲|映画|テレビドラマ|ゲーム|小説|漫画|アニメ|曖昧さ回避)(?=[)\uff09\s]|$))|\b(?:discography|filmography|videography)$/i,
+    _NON_ARTIST_DESC_RE: /\b(an?\s+|the\s+)?(studio\s+|live\s+|compilation\s+|debut\s+)?(album|ep|single|song|track|film|movie|novel|book|video game|television series|tv series|episode)\b(?!\s+(?:composer|musician|singer|songwriter|artist|music|soundtrack|score|band|group|producer|theme|director))|\b(album|song|single|ep)\s+by\b|的(专辑|專輯|单曲|單曲|歌曲|唱片|电影|電影)|の(アルバム|シングル|楽曲|曲|映画)/i,
     _ARTIST_TITLE_HINT_RE: /\(([^)]*(band|musician|singer|vocalist|rapper|composer|dj|guitarist|bassist|drummer|pianist|group|duo|trio|orchestra)|乐队|樂隊|歌手|音乐人|音樂人|乐团|樂團|组合|組合|バンド|ミュージシャン|音楽グループ|音楽ユニット)\)$/i,
 
     _GENRE_MAP: {
@@ -134,26 +134,33 @@ BioParsers.wikipedia = {
         return Math.min(hits, 4);
     },
 
+    _normForNameMatch(s) {
+        return String(s || "")
+            .replace(/[\uff01-\uff5e]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+            .toLowerCase()
+            .replace(/[\s\-_.'’"“”!?！？。、,，()（）・·]+/g, "");
+    },
+
     _matchesArtistName(title, text, artist) {
         if (!artist) return true;
         const al = artist.toLowerCase().trim();
         if (!al) return true;
         const tl = (title || "").toLowerCase();
         if (tl.indexOf(al) >= 0) return true;
-        const head = (text || "").slice(0, 350).toLowerCase();
+        const head = (text || "").slice(0, 450).toLowerCase();
         if (head.indexOf(al) >= 0) return true;
-        const normA = al.replace(/[\s\-_.'’"“”!?()（）・·]+/g, "");
-        if (normA.length >= 3) {
-            if (tl.replace(/[\s\-_.'’"“”!?()（）・·]+/g, "").indexOf(normA) >= 0) return true;
-            if (head.replace(/[\s\-_.'’"“”!?()（）・·]+/g, "").indexOf(normA) >= 0) return true;
+        const normA = this._normForNameMatch(al);
+        if (normA.length >= 2) {
+            if (this._normForNameMatch(tl).indexOf(normA) >= 0) return true;
+            if (this._normForNameMatch(head).indexOf(normA) >= 0) return true;
         }
         return false;
     },
 
-    _scoreCandidate(title, text, lang, genreTokens, artist, inMusicSection = false) {
+    _scoreCandidate(title, text, lang, genreTokens, artist, inMusicSection = false, allowRedirectMatch = false) {
         if (!title) return 0;
         if (this._NON_ARTIST_TITLE_RE.test(title)) return 0;
-        if (artist && !this._matchesArtistName(title, text, artist)) return 0;
+        if (artist && !allowRedirectMatch && !this._matchesArtistName(title, text, artist)) return 0;
         const combined = `${title} ${text || ""}`;
         const artistHits = this._countMusicArtistHits(combined, lang);
         const hasTitleHint = this._ARTIST_TITLE_HINT_RE.test(title);
@@ -161,11 +168,12 @@ BioParsers.wikipedia = {
 
         let score = Math.min(artistHits, 2) * 10 + (hasTitleHint ? 10 : 0);
         if (inMusicSection) score += 6;
-        if (this._NON_ARTIST_DESC_RE.test(text || "") && !hasTitleHint) {
-            if (/\b(is|was)\s+(an?|the)\s+[^.]{0,40}\b(album|ep|single|song|film|movie|video game|novel)\b|\b(album|ep|single|song)\s+by\b/i.test((text || "").slice(0, 260))) {
+        const lead = (text || "").slice(0, 260);
+        if (this._NON_ARTIST_DESC_RE.test(lead) && !hasTitleHint) {
+            if (/\b(is|was)\s+(an?|the)\s+[^.]{0,40}\b(album|ep|single|song|film|movie|video game|novel)\b(?!\s+(?:composer|musician|singer|songwriter|artist|music|soundtrack|score|band|group|producer|theme|director))|\b(album|ep|single|song)\s+by\b/i.test(lead)) {
                 return 0;
             }
-            score -= 12;
+            if (artistHits < 2) score -= 8;
         }
         score += this._countGenreHits(combined, genreTokens) * 8;
 
@@ -180,10 +188,10 @@ BioParsers.wikipedia = {
         return score;
     },
 
-    _isMusicArtistPage(title, introText, shortDesc, lang, genreTokens, artist) {
+    _isMusicArtistPage(title, introText, shortDesc, lang, genreTokens, artist, allowRedirectMatch = false) {
         if (!title || this._NON_ARTIST_TITLE_RE.test(title)) return false;
-        const sample = `${shortDesc || ""} ${(introText || "").slice(0, 600)}`;
-        return this._scoreCandidate(title, sample, lang, genreTokens, artist, false) > 0;
+        const sample = `${shortDesc || ""} ${(introText || "").slice(0, 1000)}`;
+        return this._scoreCandidate(title, sample, lang, genreTokens, artist, false, allowRedirectMatch) > 0;
     },
 
     // Format concise Wikipedia plain-text extract:
@@ -347,9 +355,11 @@ BioParsers.wikipedia = {
 
                 if (exactPage) {
                     const shortDesc = (exactPage.pageprops && exactPage.pageprops["wikibase-shortdesc"]) || "";
+                    // Stage 1 is an exact Wikipedia title or official redirect (e.g. Traditional -> Simplified, alias -> main),
+                    // so allow redirect title mismatch while still enforcing music-artist verification.
                     if (!this._isRejectedTitle(ctx, lang, exactPage.title) &&
-                        this._isMusicArtistPage(exactPage.title, exactPage.extract || "", shortDesc, lang, genreTokens, artist)) {
-                        return exactPage.title;
+                        this._isMusicArtistPage(exactPage.title, exactPage.extract || "", shortDesc, lang, genreTokens, artist, true)) {
+                        return { title: exactPage.title, direct: true };
                     }
                     if (!dabCandidate && exactPage.links && exactPage.links.length) {
                         for (let l = 0; l < exactPage.links.length; l++) {
@@ -450,8 +460,11 @@ BioParsers.wikipedia = {
     },
 
     async fetchLang(ctx, lang) {
-        const title = await this.resolveTitle(ctx, lang);
-        if (!title || ctx.isStale()) return null;
+        const resolved = await this.resolveTitle(ctx, lang);
+        if (!resolved || ctx.isStale()) return null;
+        const title = (typeof resolved === "object") ? resolved.title : resolved;
+        const isDirect = !!(typeof resolved === "object" && resolved.direct);
+        if (!title) return null;
 
         try {
             const u = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&prop=extracts|pageimages|pageprops&explaintext=1&exsectionformat=wiki&redirects=1&piprop=thumbnail&pithumbsize=800&titles=${encodeURIComponent(title)}`;
@@ -468,7 +481,7 @@ BioParsers.wikipedia = {
                     const pageTitle = pg.title || title;
                     const sourceUrl = this._wikiUrl(lang, pageTitle);
                     if (ctx.isRejectedUrl(sourceUrl)) continue;
-                    if (!this._isMusicArtistPage(pageTitle, pg.extract, shortDesc, lang, ctx.genreTokens, ctx.artist)) {
+                    if (!this._isMusicArtistPage(pageTitle, pg.extract, shortDesc, lang, ctx.genreTokens, ctx.artist, isDirect)) {
                         continue;
                     }
                     let text = this._formatExtract(pg.extract);
