@@ -97,6 +97,9 @@ const Shell = {
         } catch (e) {}
         try {
             this.tooltip = window.CreateTooltip(Fonts.uiName || "Microsoft YaHei UI", Math.max(10, S(12)));
+            if (this.tooltip && typeof this.tooltip.SetMaxWidth === "function") {
+                this.tooltip.SetMaxWidth(Math.max(400, S(600)));
+            }
         } catch (e) {
             this.tooltip = null;
         }
@@ -662,7 +665,7 @@ const Shell = {
                 this.tooltip.Text = text;
                 this.tooltip.Activate();
             }
-        } else {
+        } else if (this.tooltip.Text) {
             this.tooltip.Deactivate();
             this.tooltip.Text = "";
         }
@@ -734,11 +737,11 @@ const Shell = {
             return;
         }
 
-        this._setTip("");
         window.SetCursor(IDC_ARROW);
 
         // Fallback Sidebar hover
         if (this.sidebarOpen && this._inRect(x, y, this.sidebarRect) && !this.findChildPanel("playlists")) {
+            this._setTip("");
             const listTop = this.sidebarRect.y + S(32);
             const idx = y >= listTop ? Math.floor((y - listTop + this.fallbackPlScroll) / S(26)) : -1;
             const validIdx = (idx >= 0 && idx < plman.PlaylistCount) ? idx : -1;
@@ -751,10 +754,17 @@ const Shell = {
 
         // Delegate to active JS content view
         if (this._inRect(x, y, this.viewport)) {
-            if (this.activeTab === "tracklist") TracklistView.onMouseMove(x, y, mask);
-            else if (this.activeTab === "bio" && !this.findChildPanel("bio")) BiographyView.onMouseMove(x, y, mask);
+            if (this.activeTab === "tracklist") {
+                TracklistView.onMouseMove(x, y, mask);
+                return;
+            }
+            this._setTip("");
+            if (this.activeTab === "bio" && !this.findChildPanel("bio")) BiographyView.onMouseMove(x, y, mask);
             else if (this.activeTab === "library" && !this.findChildPanel("library")) LibraryView.onMouseMove(x, y, mask);
+            return;
         }
+
+        this._setTip("");
     },
 
     onMouseLDown(x, y, mask) {

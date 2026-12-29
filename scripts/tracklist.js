@@ -124,6 +124,7 @@ const TracklistView = {
 
     onDpiChanged() {
         this._resetMarquee();
+        this._setTrackTip("");
         this.updateMetrics();
         ArtCache.clearThumbs();
         // Clear cached text width measurements across all groups (including collapsed ones)
@@ -131,9 +132,12 @@ const TracklistView = {
             const grp = this.groups[i];
             grp._artistW = undefined;
             grp._artistRect = null;
+            grp._titleW = undefined;
+            grp._titleRect = null;
             for (let t = 0; t < grp.tracks.length; t++) {
                 grp.tracks[t]._tw = undefined;
                 grp.tracks[t]._aw = undefined;
+                grp.tracks[t]._isTruncated = false;
             }
         }
         this.relayoutVirtualRows();
@@ -645,6 +649,42 @@ const TracklistView = {
         return low.length > 0 && low !== "various artists" && low !== "unknown artist" && low !== "va";
     },
 
+    _setTrackTip(text) {
+        if (typeof Shell !== "undefined" && typeof Shell._setTip === "function") {
+            Shell._setTip(text || "");
+        }
+    },
+
+    _hitTestTruncatedTitle(vrowIdx, x) {
+        if (vrowIdx < 0 || vrowIdx >= this.vrows.length) return null;
+        const vr = this.vrows[vrowIdx];
+        if (vr.type !== "track" || !vr.track || !vr.track._isTruncated) return null;
+        const trk = vr.track;
+        if (x >= trk._titleX && x <= trk._titleX + trk._availW) {
+            return vr;
+        }
+        return null;
+    },
+
+    _formatTrackTooltip(vr) {
+        if (!vr || !vr.track) return "";
+        const title = vr.track.title || "";
+        const artist = vr.track.artist || (vr.group && vr.group.albumArtist) || "";
+        if (title && artist) return `${title}\n${artist}`;
+        return title || artist;
+    },
+
+    _hitTestTruncatedAlbum(vrowIdx, x, y) {
+        if (vrowIdx < 0 || vrowIdx >= this.vrows.length) return "";
+        const vr = this.vrows[vrowIdx];
+        if (vr.type !== "group" || !vr.group || !vr.group._titleRect) return "";
+        const r = vr.group._titleRect;
+        if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+            return vr.group._titleTooltip || vr.group.album || "";
+        }
+        return "";
+    },
+
     _hitTestArtist(vrowIdx, x, y) {
         if (vrowIdx < 0 || vrowIdx >= this.vrows.length) return false;
         const vr = this.vrows[vrowIdx];
@@ -778,6 +818,15 @@ const TracklistView = {
 
         const titleY = y + S(17);
         const subY = y + S(45);
+
+        if (grp._titleW === undefined) grp._titleW = gr.CalcTextWidth(titleStr, fTitle);
+        if (grp._titleW > textMaxW) {
+            grp._titleRect = { x: textX, y: titleY, w: textMaxW, h: S(26) };
+            grp._titleTooltip = titleStr;
+        } else {
+            grp._titleRect = null;
+            grp._titleTooltip = "";
+        }
 
         if (grp._artistW === undefined) grp._artistW = gr.CalcTextWidth(grp.albumArtist, fSub);
         if (this._isClickableArtist(grp.albumArtist)) {
@@ -937,6 +986,10 @@ const TracklistView = {
         if (suffix && trk._aw === undefined) trk._aw = gr.CalcTextWidth(suffix, fRow);
         const suffixW = suffix ? trk._aw : 0;
         const totalTextW = titleW + suffixW;
+
+        trk._titleX = titleX;
+        trk._availW = availW;
+        trk._isTruncated = totalTextW > availW;
 
         if (totalTextW <= availW) {
             // Fits completely: draw normally
@@ -1157,6 +1210,7 @@ const TracklistView = {
     // --- Mouse & Keyboard Interaction ---
     onMouseMove(x, y, mask) {
         if (this.dragScroll) {
+            this._setTrackTip("");
             if (typeof mask === "number" && (mask & MK_LBUTTON) === 0) {
                 this.dragScroll = false;
             } else {
@@ -1180,6 +1234,7 @@ const TracklistView = {
             window.RepaintRect(this.x + this.w - this.scrollW - 2, this.y, this.scrollW + 2, this.h);
         }
         if (overScroll) {
+            this._setTrackTip("");
             if (this.hoverArtistRow !== -1) {
                 const prevA = this.hoverArtistRow;
                 this.hoverArtistRow = -1;
@@ -1193,6 +1248,13 @@ const TracklistView = {
         if (newArtistRow !== -1) {
             window.SetCursor(IDC_HAND);
         }
+        let tipText = "";
+        if (!this.scrollTimer && newArtistRow === -1) {
+            const truncVr = this._hitTestTruncatedTitle(idx, x);
+            if (truncVr) tipText = this._formatTrackTooltip(truncVr);
+            else tipText = this._hitTestTruncatedAlbum(idx, x, y);
+        }
+        this._setTrackTip(tipText);
         if (idx !== this.hoverVRow || newArtistRow !== this.hoverArtistRow) {
             const prev = this.hoverVRow;
             const prevA = this.hoverArtistRow;
@@ -1205,6 +1267,7 @@ const TracklistView = {
     },
 
     onMouseLeave() {
+        this._setTrackTip("");
         if (this.hoverVRow !== -1 || this.hoverArtistRow !== -1 || this.scrollHover) {
             const prev = this.hoverVRow;
             const prevA = this.hoverArtistRow;
@@ -1221,6 +1284,7 @@ const TracklistView = {
     },
 
     onMouseLDown(x, y, mask) {
+        this._setTrackTip("");
         const plIdx = plman.ActivePlaylist;
         if (plIdx < 0) return;
 
@@ -1335,6 +1399,7 @@ const TracklistView = {
     },
 
     onMouseRUp(x, y) {
+        this._setTrackTip("");
         const plIdx = plman.ActivePlaylist;
         if (plIdx < 0) return false;
 
@@ -1402,6 +1467,7 @@ const TracklistView = {
     },
 
     onMouseWheel(step) {
+        this._setTrackTip("");
         const maxS = Math.max(0, this.totalH - this.h);
         this.targetScrollY = Math.max(0, Math.min(maxS, this.targetScrollY - step * this.rowH * 2.8));
         this._startScrollAnim();

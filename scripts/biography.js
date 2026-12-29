@@ -33,6 +33,7 @@ const BiographyView = {
     bioLangs: {},
     activeBioLang: "",
     bioMetaHeader: "",
+    _activeCacheTag: "",
     artistImg: null,
     loading: false,
     _srcBtnRect: null,
@@ -173,6 +174,7 @@ const BiographyView = {
         this.bioLangs = {};
         this.activeBioLang = "";
         this.bioMetaHeader = "";
+        this._activeCacheTag = "";
         this.artistImg = null;
         this.scrollY = 0;
     },
@@ -432,6 +434,7 @@ const BiographyView = {
             this.bioLangs = cached.bios || {};
             this.activeBioLang = cached.activeBioLang || "";
             this.bioMetaHeader = cached.metaHeader || "";
+            this._activeCacheTag = cached.cacheTag || "";
             this.artistImg = cached.image;
             this.loading = false;
             this._setParagraphs(this.bioText);
@@ -471,7 +474,9 @@ const BiographyView = {
                 if (parsed && typeof parsed === "object") {
                     const data = {
                         metaHeader: parsed.metaHeader || "",
+                        mbText: parsed.mbText || "",
                         mbUrl: parsed.mbUrl || "",
+                        discogsText: parsed.discogsText || "",
                         discogsUrl: parsed.discogsUrl || "",
                         discogsProfile: parsed.discogsProfile || ""
                     };
@@ -493,6 +498,32 @@ const BiographyView = {
         } catch (e) {}
     },
 
+    _buildFilteredAggMeta(artist, raw) {
+        const mbRejected = !!(raw.mbUrl && this._isRejectedUrl(artist, raw.mbUrl));
+        const dgRejected = !!(raw.discogsUrl && this._isRejectedUrl(artist, raw.discogsUrl));
+        let mbText = mbRejected ? "" : (raw.mbText || "");
+        let dgText = dgRejected ? "" : (raw.discogsText || "");
+        let metaHeader = "";
+        if (raw.mbText || raw.discogsText) {
+            const parts = [];
+            if (mbText) parts.push(mbText);
+            if (dgText) parts.push(dgText);
+            metaHeader = parts.join("\n").trim();
+        } else {
+            metaHeader = raw.metaHeader || "";
+            if (mbRejected) metaHeader = this._stripMetaBlockFromText(metaHeader, "mb", "", "");
+            if (dgRejected) metaHeader = this._stripMetaBlockFromText(metaHeader, "discogs", "", "");
+        }
+        return {
+            metaHeader: metaHeader,
+            mbText: mbText,
+            mbUrl: mbRejected ? "" : (raw.mbUrl || ""),
+            discogsText: dgText,
+            discogsUrl: dgRejected ? "" : (raw.discogsUrl || ""),
+            discogsProfile: dgRejected ? "" : (raw.discogsProfile || "")
+        };
+    },
+
     async _fetchAggregatedMeta(ctx, wikidataQid = "", shortDesc = "") {
         // Reuse cached MusicBrainz + Discogs metadata when switching parsers;
         // only re-fetch from network when explicitly refreshing (ctx.forceMetaRefresh)
@@ -500,12 +531,7 @@ const BiographyView = {
         if (!ctx.forceMetaRefresh) {
             const cached = this._readArtistAggMeta(ctx.artist);
             if (cached) {
-                return {
-                    metaHeader: cached.metaHeader || "",
-                    mbUrl: (cached.mbUrl && !ctx.isRejectedUrl(cached.mbUrl)) ? cached.mbUrl : "",
-                    discogsUrl: (cached.discogsUrl && !ctx.isRejectedUrl(cached.discogsUrl)) ? cached.discogsUrl : "",
-                    discogsProfile: cached.discogsProfile || ""
-                };
+                return this._buildFilteredAggMeta(ctx.artist, cached);
             }
         }
 
@@ -523,15 +549,13 @@ const BiographyView = {
             dgRes = results[1] || dgRes;
         } catch (e) {}
 
-        const metaParts = [];
-        if (mbRes.text) metaParts.push(mbRes.text);
-        if (dgRes.text) metaParts.push(dgRes.text);
-        const agg = {
-            metaHeader: metaParts.join("\n").trim(),
-            mbUrl: (mbRes.mbUrl && !ctx.isRejectedUrl(mbRes.mbUrl)) ? mbRes.mbUrl : "",
-            discogsUrl: (dgRes.discogsUrl && !ctx.isRejectedUrl(dgRes.discogsUrl)) ? dgRes.discogsUrl : "",
+        const agg = this._buildFilteredAggMeta(ctx.artist, {
+            mbText: mbRes.text || "",
+            mbUrl: mbRes.mbUrl || "",
+            discogsText: dgRes.text || "",
+            discogsUrl: dgRes.discogsUrl || "",
             discogsProfile: dgRes.profile || ""
-        };
+        });
         const hasAnyMeta = !!(agg.metaHeader || agg.mbUrl || agg.discogsUrl || agg.discogsProfile);
         if (!ctx.isStale() && hasAnyMeta) {
             this._writeArtistAggMeta(ctx.artist, agg);
@@ -600,6 +624,7 @@ const BiographyView = {
         }
 
         if (ctx.isStale()) return false;
+        this._activeCacheTag = tag;
         this._applyResult(fullText, parsed.sourceLabel, img, parsed.sourceUrl || "", mbUrl, discogsUrl, bios, activeBioLang, metaHeader);
         return true;
     },
@@ -879,16 +904,20 @@ const BiographyView = {
             }
         }
         const agg = this._readArtistAggMeta(artist);
+        const filteredAgg = agg ? this._buildFilteredAggMeta(artist, agg) : null;
+        const rawMbUrl = (meta && meta.mbUrl) || (filteredAgg && filteredAgg.mbUrl) || "";
+        const rawDgUrl = (meta && meta.discogsUrl) || (filteredAgg && filteredAgg.discogsUrl) || "";
         return {
             text: raw,
             source: (meta && meta.sourceLabel) || label,
             image: img,
             sourceUrl: (meta && meta.sourceUrl) || "",
-            mbUrl: (meta && meta.mbUrl) || (agg && agg.mbUrl) || "",
-            discogsUrl: (meta && meta.discogsUrl) || (agg && agg.discogsUrl) || "",
+            mbUrl: (rawMbUrl && !this._isRejectedUrl(artist, rawMbUrl)) ? rawMbUrl : "",
+            discogsUrl: (rawDgUrl && !this._isRejectedUrl(artist, rawDgUrl)) ? rawDgUrl : "",
             bios: (meta && meta.bios && typeof meta.bios === "object") ? meta.bios : {},
             activeBioLang: (meta && meta.activeBioLang) || "",
-            metaHeader: (meta && meta.metaHeader) || (agg && agg.metaHeader) || ""
+            metaHeader: (meta && meta.metaHeader) || (filteredAgg && filteredAgg.metaHeader) || "",
+            cacheTag: tag
         };
     },
 
@@ -1752,15 +1781,194 @@ const BiographyView = {
         window.Repaint();
     },
 
-    _markBiographyIncorrect() {
+    _stripMetaBlockFromText(fullText, which, knownBlock = "", knownProfile = "") {
+        let s = String(fullText || "").replace(/\r\n/g, "\n");
+        if (!s.trim()) return "";
+
+        const knownLines = knownBlock
+            ? new Set(String(knownBlock).replace(/\r\n/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean))
+            : null;
+        const prefixRe = which === "mb"
+            ? /^(?:Type|Origin|Active|Genres):\s/
+            : /^(?:Real Name|Members|Aliases):\s/;
+        const anyMetaRe = /^(?:Type|Origin|Active|Genres|Real Name|Members|Aliases):\s/;
+
+        // Remove matching lines from the leading metadata header block only
+        const lines = s.split("\n");
+        const out = [];
+        let inHeader = true;
+        for (let i = 0; i < lines.length; i++) {
+            const trimmed = lines[i].trim();
+            if (inHeader) {
+                if (!trimmed) {
+                    if (out.length > 0) inHeader = false;
+                    out.push(lines[i]);
+                    continue;
+                }
+                const matchKnown = !!(knownLines && knownLines.has(trimmed));
+                const matchPrefix = prefixRe.test(trimmed);
+                if (matchKnown || matchPrefix) {
+                    continue;
+                }
+                if (!anyMetaRe.test(trimmed)) {
+                    inHeader = false;
+                }
+            }
+            out.push(lines[i]);
+        }
+        s = out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+        // For Discogs, also remove its profile body if present (e.g. meta-only fallback view)
+        if (which === "discogs" && knownProfile) {
+            const prof = String(knownProfile).replace(/\r\n/g, "\n").trim();
+            if (prof) {
+                const idx = s.indexOf(prof);
+                if (idx >= 0) {
+                    s = (s.slice(0, idx) + s.slice(idx + prof.length)).replace(/\n{3,}/g, "\n\n").trim();
+                }
+            }
+        }
+        return s;
+    },
+
+    _updateCurrentSourceCache(artist, newText, mbUrl, discogsUrl, newMetaHeader) {
+        const tag = this._activeCacheTag;
+        if (!artist || !tag) return;
+        const safe = this._sanitizeFilename(artist);
+        const artistDir = this._getArtistCacheDir(artist);
+        const base = `${artistDir}${safe}.${tag}`;
+        if (!utils.IsFile(`${base}.txt`)) return;
+        if (newText) {
+            this._writeCacheText(artistDir, `${safe}.${tag}`, newText);
+        }
+        const metaPath = `${base}.meta.json`;
+        if (utils.IsFile(metaPath)) {
+            try {
+                const meta = JSON.parse(utils.ReadTextFile(metaPath, 65001));
+                if (meta && typeof meta === "object") {
+                    meta.mbUrl = mbUrl || "";
+                    meta.discogsUrl = discogsUrl || "";
+                    if (meta.metaHeader !== undefined) {
+                        meta.metaHeader = newMetaHeader || "";
+                    }
+                    this._writeCacheMeta(artistDir, `${safe}.${tag}`, meta);
+                }
+            } catch (e) {}
+        }
+    },
+
+    _markMetaSourceIncorrect(which) {
         const artist = this.currentArtist;
         if (!artist) return;
-        const url = this.bioSourceUrl;
-        let note = "";
-        if (url && this._addRejectedUrl(artist, url)) {
-            note = "\n\nThis source page has been marked as incorrect and will be skipped on future lookups.";
+        const isMb = which === "mb";
+        const url = isMb ? this.mbUrl : this.discogsUrl;
+        if (!url) return;
+
+        this._addRejectedUrl(artist, url);
+
+        // Read existing aggregated metadata so we know exact lines/profile to remove
+        const existingAgg = this._readArtistAggMeta(artist) || {
+            metaHeader: this.bioMetaHeader || "",
+            mbText: "",
+            mbUrl: this.mbUrl || "",
+            discogsText: "",
+            discogsUrl: this.discogsUrl || "",
+            discogsProfile: ""
+        };
+        const knownBlock = isMb ? (existingAgg.mbText || "") : (existingAgg.discogsText || "");
+        const knownProfile = isMb ? "" : (existingAgg.discogsProfile || "");
+
+        // Update aggregated metadata cache (_meta.json)
+        const updatedAgg = {
+            metaHeader: this._stripMetaBlockFromText(existingAgg.metaHeader || this.bioMetaHeader || "", which, knownBlock, ""),
+            mbText: isMb ? "" : (existingAgg.mbText || ""),
+            mbUrl: isMb ? "" : (existingAgg.mbUrl || ""),
+            discogsText: isMb ? (existingAgg.discogsText || "") : "",
+            discogsUrl: isMb ? (existingAgg.discogsUrl || "") : "",
+            discogsProfile: isMb ? (existingAgg.discogsProfile || "") : ""
+        };
+        if (updatedAgg.mbText || updatedAgg.discogsText) {
+            updatedAgg.metaHeader = [updatedAgg.mbText, updatedAgg.discogsText].filter(Boolean).join("\n").trim();
         }
-        this._clearArtistBiography(note);
+        const hasRemainingAgg = !!(updatedAgg.metaHeader || updatedAgg.mbUrl || updatedAgg.discogsUrl || updatedAgg.discogsProfile);
+        if (hasRemainingAgg) {
+            this._writeArtistAggMeta(artist, updatedAgg);
+        } else {
+            this._deleteFileSafe(`${this._getArtistCacheDir(artist)}_meta.json`);
+            if (this._artistAggCache && this._artistAggCache.key === artist.trim().toLowerCase()) {
+                this._artistAggCache = null;
+            }
+        }
+
+        // Remove only the rejected site's pill & text from the current page
+        if (isMb) this.mbUrl = "";
+        else this.discogsUrl = "";
+        this.bioMetaHeader = updatedAgg.metaHeader;
+
+        let newText = this._stripMetaBlockFromText(this.bioText, which, knownBlock, knownProfile);
+        // Update current primary source cache if one is active
+        this._updateCurrentSourceCache(artist, newText, this.mbUrl, this.discogsUrl, this.bioMetaHeader);
+
+        if (!newText) {
+            const label = isMb ? "MusicBrainz" : "Discogs";
+            newText = `${label} information for "${artist}" has been marked as incorrect and removed.\n\nRight-click -> "Reset Incorrect Marks" to undo, or switch Biography Source.`;
+        }
+        this.bioText = newText;
+        this._setParagraphs(this.bioText);
+        this._clampScroll();
+        window.Repaint();
+    },
+
+    _markBiographyIncorrect() {
+        const artist = this.currentArtist;
+        if (!artist || !this.bioSourceUrl) return;
+
+        const sourceLabel = this.bioSource || "Biography";
+        this._addRejectedUrl(artist, this.bioSourceUrl);
+
+        // Delete only the current primary source's cached files (preserve MusicBrainz/Discogs _meta.json & other sources)
+        const safe = this._sanitizeFilename(artist);
+        const artistDir = this._getArtistCacheDir(artist);
+        const tag = this._activeCacheTag;
+        if (tag) {
+            this._deleteFileSafe(`${artistDir}${safe}.${tag}.txt`);
+            this._deleteFileSafe(`${artistDir}${safe}.${tag}.meta.json`);
+            const exts = [".jpg", ".jpeg", ".png", ".webp", ".jpg.tmp"];
+            for (let e = 0; e < exts.length; e++) {
+                this._deleteFileSafe(`${artistDir}${safe}.${tag}${exts[e]}`);
+            }
+        }
+
+        // Remove primary source info while keeping valid MusicBrainz / Discogs info intact
+        this._loadToken++;
+        this.loading = false;
+        this.bioSource = "";
+        this.bioSourceUrl = "";
+        this.bioLangs = {};
+        this.activeBioLang = "";
+        this._activeCacheTag = "";
+        this.artistImg = null;
+        this.scrollY = 0;
+
+        const agg = this._readArtistAggMeta(artist);
+        const filteredAgg = agg ? this._buildFilteredAggMeta(artist, agg) : null;
+        const metaHeader = (filteredAgg && filteredAgg.metaHeader) || this.bioMetaHeader || "";
+        const discogsProfile = (filteredAgg && filteredAgg.discogsProfile) || "";
+        this.bioMetaHeader = metaHeader;
+        if (filteredAgg) {
+            this.mbUrl = filteredAgg.mbUrl || "";
+            this.discogsUrl = filteredAgg.discogsUrl || "";
+        }
+
+        if (metaHeader || discogsProfile || this.mbUrl || this.discogsUrl) {
+            this.bioText = (metaHeader && discogsProfile)
+                ? `${metaHeader}\n\n${discogsProfile}`
+                : (metaHeader || discogsProfile || `${sourceLabel} page marked as incorrect and removed.`);
+        } else {
+            this.bioText = `${sourceLabel} biography for "${artist}" has been marked as incorrect and removed.\n\nThis source page will be skipped on future lookups. Right-click -> "Refresh Biography Online" to fetch again, or switch Biography Source.`;
+        }
+        this._setParagraphs(this.bioText);
+        window.Repaint();
     },
 
     onMouseRUp(x, y) {
@@ -1781,10 +1989,18 @@ const BiographyView = {
 
         menu.AppendMenuSeparator();
         const hasRejected = !!(this.currentArtist && this._hasRejectedUrls(this.currentArtist));
+        const overMb = !!(this._inRect(x, y, this._mbBtnRect) && this.mbUrl);
+        const overDiscogs = !!(this._inRect(x, y, this._discogsBtnRect) && this.discogsUrl);
+        const markTarget = overMb ? "mb" : (overDiscogs ? "discogs" : "source");
+        const markLabel = overMb
+            ? "Mark MusicBrainz as Incorrect"
+            : (overDiscogs ? "Mark Discogs as Incorrect" : "Mark Biography as Incorrect");
+        const canMark = overMb ? !!this.mbUrl : (overDiscogs ? !!this.discogsUrl : !!this.bioSourceUrl);
+
         if (this.currentArtist) {
             menu.AppendMenuItem(MF_STRING, 4, "Clear Artist Image");
             menu.AppendMenuItem(MF_STRING, 5, "Clear Artist Biography");
-            menu.AppendMenuItem(this.bioSourceUrl ? MF_STRING : (MF_STRING | MF_GRAYED), 7, "Mark Biography as Incorrect");
+            menu.AppendMenuItem(canMark ? MF_STRING : (MF_STRING | MF_GRAYED), 7, markLabel);
             if (hasRejected) {
                 menu.AppendMenuItem(MF_STRING, 8, "Reset Incorrect Marks");
             }
@@ -1808,11 +2024,17 @@ const BiographyView = {
             this._clearArtistImage();
         } else if (ret === 5 && this.currentArtist) {
             this._clearArtistBiography();
-        } else if (ret === 7 && this.currentArtist) {
-            this._markBiographyIncorrect();
+        } else if (ret === 7 && this.currentArtist && canMark) {
+            if (markTarget === "mb" || markTarget === "discogs") {
+                this._markMetaSourceIncorrect(markTarget);
+            } else {
+                this._markBiographyIncorrect();
+            }
         } else if (ret === 8 && this.currentArtist) {
             this._resetRejectedUrls(this.currentArtist);
-            if (!disabled) this._reloadCurrent();
+            this._artistAggCache = null;
+            this._deleteFileSafe(`${this._getArtistCacheDir(this.currentArtist)}_meta.json`);
+            if (!disabled) this._refreshOnline();
         } else if (ret === 6) {
             this._setDisabled(!disabled);
         } else if (ret === 2 && this.currentArtist) {
