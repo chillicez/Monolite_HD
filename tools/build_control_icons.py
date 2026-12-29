@@ -10,10 +10,12 @@ Regenerates the remaining upscaled/bitmap chrome icons as crisp RGBA PNGs:
     collapse.png / expand.png               80x72   (drawn 40x36)
 
   Bottom transport bar (light glyphs on charcoal, soft hover glow)
-    prev.png / prev_h.png                   104x92  (drawn 52x46)
+    prev.png / prev_h.png                   104x92  (drawn 52x46)  standard previous-track: bar + left triangle
     play.png / play_h.png                   104x92
     pause.png / pause_h.png                 104x92
-    next.png / next_h.png                   104x92
+    next.png / next_h.png                   104x92                 standard next-track: right triangle + bar
+    prev_rew.png / prev_rew_h.png           104x92  (legacy double-triangle rewind glyph, kept on disk)
+    next_ff.png / next_ff_h.png             104x92  (legacy double-triangle fast-forward glyph, kept on disk)
     pref.png                                96x96   (drawn 24x24)
     pbo_0..6.png                            76x56   (drawn 38x28)
     pbo_dropdown.png                        40x40   (drawn 10x10)
@@ -233,8 +235,21 @@ def transport_icon(kind, hover):
     elif kind == "pause":
         mask = rrect_mask(w, h, [(33, 24, 45, 68), (59, 24, 71, 68)], 3.4)
     elif kind == "prev":
-        mask = poly_mask(w, h, [[(29.5, 46), (50.5, 25), (50.5, 67)], [(53.5, 46), (74.5, 25), (74.5, 67)]], round_r=2.4)
+        # Standard previous-track glyph: vertical bar + single left-pointing triangle.
+        # Total glyph box x 26.5..77.5 (51 wide), y 23..69 (46 tall) -> centred on (52, 46).
+        tri = poly_mask(w, h, [[(39.5, 46), (77.5, 23), (77.5, 69)]], round_r=2.4)
+        bar = rrect_mask(w, h, [(26.5, 23, 34.5, 69)], 2.4)
+        mask = Image.fromarray(np.maximum(np.array(tri), np.array(bar)), "L")
     elif kind == "next":
+        # Standard next-track glyph: single right-pointing triangle + vertical bar (mirror of prev).
+        tri = poly_mask(w, h, [[(64.5, 46), (26.5, 23), (26.5, 69)]], round_r=2.4)
+        bar = rrect_mask(w, h, [(69.5, 23, 77.5, 69)], 2.4)
+        mask = Image.fromarray(np.maximum(np.array(tri), np.array(bar)), "L")
+    elif kind == "prev_rew":
+        # Legacy rewind glyph (double left triangle), kept for reference on disk.
+        mask = poly_mask(w, h, [[(29.5, 46), (50.5, 25), (50.5, 67)], [(53.5, 46), (74.5, 25), (74.5, 67)]], round_r=2.4)
+    elif kind == "next_ff":
+        # Legacy fast-forward glyph (double right triangle), kept for reference on disk.
         mask = poly_mask(w, h, [[(74.5, 46), (53.5, 25), (53.5, 67)], [(50.5, 46), (29.5, 25), (29.5, 67)]], round_r=2.4)
     else:
         raise ValueError(kind)
@@ -362,6 +377,10 @@ def main():
 
     # bottom transport icons
     for kind in ("prev", "play", "pause", "next"):
+        save(kind + ".png", transport_icon(kind, False))
+        save(kind + "_h.png", transport_icon(kind, True))
+    # legacy double-triangle rewind / fast-forward glyphs, preserved on disk
+    for kind in ("prev_rew", "next_ff"):
         save(kind + ".png", transport_icon(kind, False))
         save(kind + "_h.png", transport_icon(kind, True))
     save("pref.png", pref_icon())

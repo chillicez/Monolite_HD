@@ -250,36 +250,49 @@ const Shell = {
         // Responsive Bottom Bar Buttons & Sliders
         const byTop = this.wh - this.botH;
         const compactBot = this.ww < S(360);
-        const btnGap = compactBot ? S(26) : S(30);
         const playLeft = compactBot ? S(8) : S(12);
-        // Transport buttons: identical size and vertically centred in the bottom bar
+        // Transport buttons: prev / next keep the 26x23 dp box; the centre play/pause
+        // button is 38x34 dp. Horizontal positions are derived from the visible glyph
+        // bounds inside the 104x92 icon canvas (prev/next glyph spans x 26.5..77.5,
+        // play/pause spans x 34..77) instead of the padded bitmap boxes, and the optical
+        // gaps between the three glyphs are tightened by 1/4 versus the previous 4 dp
+        // box-gap layout (prev->play 23.05 -> 17.29 dp, play->next 20.49 -> 15.37 dp).
+        // The freed width is absorbed by the seekbar (div1X moves left ~10.9 dp, so the
+        // progress bar grows accordingly); all three buttons stay vertically centred.
         const trH = S(23);
+        const trW = S(26);
+        const trWBig = S(38);
+        const trHBig = Math.round(trWBig * 92 / 104);
         const trY = byTop + Math.round((this.botH - trH) / 2);
+        const trYBig = byTop + Math.round((this.botH - trHBig) / 2);
+        const prevX = playLeft;
+        const playX = prevX + S(24.25);
+        const nextX = playX + S(36.875);
 
         this.botButtons = [
             {
                 id: "btn_prev",
-                x: playLeft, y: trY, w: S(26), h: trH,
+                x: prevX, y: trY, w: trW, h: trH,
                 tip: "Previous",
-                getImg: (hov) => SkinImages.getResized(hov ? "prev_h.png" : "prev.png", S(26), trH),
+                getImg: (hov) => SkinImages.getResized(hov ? "prev_h.png" : "prev.png", trW, trH),
                 onClick: () => fb.Prev()
             },
             {
                 id: "btn_play",
-                x: playLeft + btnGap, y: trY, w: S(26), h: trH,
+                x: playX, y: trYBig, w: trWBig, h: trHBig,
                 tip: "Play or Pause",
                 getImg: (hov) => {
                     const showPlay = !fb.IsPlaying || fb.IsPaused;
                     const name = showPlay ? (hov ? "play_h.png" : "play.png") : (hov ? "pause_h.png" : "pause.png");
-                    return SkinImages.getResized(name, S(26), trH);
+                    return SkinImages.getResized(name, trWBig, trHBig);
                 },
                 onClick: () => fb.PlayOrPause()
             },
             {
                 id: "btn_next",
-                x: playLeft + btnGap * 2, y: trY, w: S(26), h: trH,
+                x: nextX, y: trY, w: trW, h: trH,
                 tip: "Next",
-                getImg: (hov) => SkinImages.getResized(hov ? "next_h.png" : "next.png", S(26), trH),
+                getImg: (hov) => SkinImages.getResized(hov ? "next_h.png" : "next.png", trW, trH),
                 onClick: () => fb.Next()
             },
             {
@@ -291,7 +304,7 @@ const Shell = {
             }
         ];
 
-        this.div1X = playLeft + btnGap * 3 + S(4);
+        this.div1X = nextX + trW + S(8);
         const volW = compactBot ? Math.max(S(38), Math.round(this.ww * 0.16)) : S(76);
         this.volRect = {
             x: this.div1X + S(10),

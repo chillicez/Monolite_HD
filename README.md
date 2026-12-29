@@ -1,6 +1,6 @@
 # MonoLite HD (4K / foobar2000 2.x x64)
 
-基于经典 **MonoLite**（原作者 Fanco86 / Sparanoid）重制的高清 4K 64 位现代版主题，专为 **foobar2000 v2.x (`x64`) + Columns UI + JSplitter (`x64`)** 构建，所有菜单均保持简洁英文界面。
+基于经典 **MonoLite**（原作者 Fanco86 / Sparanoid）重制的高清 4K 64 位现代版主题，专为 **foobar2000 v2.x (`x64`) + Columns UI + JSplitter (`x64`)** 构建。
 
 ---
 
@@ -10,16 +10,20 @@
 - **顶栏与底栏控制**：
   - 顶栏：左侧边栏开关、`tracklist` / `library` / `bio` / `lyrics` / `cover` 五大视图切换、设置菜单（内嵌 foobar2000 原生 `File / Edit / View / Playback / Library / Help` 根菜单）、一键折叠/展开专辑组。
   - 底栏：播放控制、对数音量滑块、进度条（支持拖拽与滚轮快进/快退）、播放顺序切换、首选项入口。
-- **Tracklist（播放列表）**：专辑分组与多 Disc 聚合、`%discsubtitle%` 分碟标题与分隔线、非专辑艺人自动显示 `· Artist` 后缀、星级/播放指示、单行播放次数圆角微标（按 `%recorded_play_count% → %lastfm_play_count% → %play_count%` 回退）、正在播放行右侧实时刷新 `播放时长 | 歌曲全长`、超长歌名/艺人自动渐隐截断（播放行自动慢速左右滚动防遮挡）、折叠专辑（右键支持开启 `Auto Expand/Collapse Playing Group` 在折叠模式下跨专辑切歌时自动折叠上一组并展开新组）、键盘导航（`Ctrl+A` / `Delete` / `Enter` / 方向键 / `PgUp` / `PgDn`）及完整 foobar2000 原生右键菜单。
+- **Tracklist（播放列表）**：
+  - 专辑分组与多 Disc 聚合、  支持显示`%discsubtitle%` 分碟标题。点击分组艺人名称直接生成该艺人的播放列表。
+  - 单行歌曲信息支持显示星级和播放次数统计（播放次数统计按 `%recorded_play_count% → %lastfm_play_count% → %play_count%` 回退，`%recorded_play_count%`需要最新的beta版foo_enhanced_playcount才能支持）
+  - 超长歌名/艺人自动渐隐截断（播放时自动慢速左右滚动防遮挡）
+  - 支持折叠和展开显示专辑曲目（右键支持开启 `Auto Expand/Collapse Playing Group` 在折叠模式下跨专辑切歌时自动折叠上一组并展开新组）
+  - 键盘导航（`Ctrl+A` / `Delete` / `Enter` / 方向键 / `PgUp` / `PgDn`）及完整 foobar2000 原生右键菜单。
 - **Biography（歌手简介）**：
-  - 自动抓取简洁版 Wikipedia（中文 / 日文 / 英文，自动过滤冗长履历、成员表格及参考文献）+ MusicBrainz 结构化艺人信息（类型、地区、活跃年代、流派）+ 艺人顶部肖像图，也支持切换 Last.fm 或仅本地缓存。
+  - 自动抓取简洁版 Wikipedia（中文 / 日文 / 英文，自动过滤冗长履历、成员表格及参考文献）+ MusicBrainz 结构化艺人信息（类型、地区、活跃年代、流派）+ 艺人顶部肖像图，也支持切换 Last.fm 或仅本地缓存。（Last.fm目前需要付费会员才开放API抓取数据，只预留了接口未测试）
   - 刷新成功后自动覆写本地缓存（文本、图片与链接元数据），避免重复抓取。
   - 右上角来源标签（Wikipedia / Last.fm）与左侧 **`MusicBrainz`** 按钮（匹配成功时显示）均可点击，直接在浏览器打开对应艺人页面。
-  - 支持鼠标滚轮、右侧滚动条拖拽/点击跳转，以及 `PageUp` / `PageDown` / `Home` / `End` / `↑` / `↓` 翻页。
 - **Library（媒体库）**：内置四模式目录树（按艺人/专辑、按专辑、按流派/艺人、按文件夹），支持关键词/查询语法筛选与双击播放。
 - **Lyrics（歌词）**：无缝嵌入原生 **ESLyric** 歌词面板。
-- **Cover（大封面）**：响应式 CD 盒拟物展示与曲目信息，预缩放缓存切换无黑屏；单击或右键切换正面封面 / 封底 / 碟面 / 艺人照。
-- **可折叠侧栏**：挂载原生 **Quick Search Toolbar** 实时搜索框与 **Playlist switcher** 列表切换器（未安装对应组件时自动启用内置回退视图）。
+- **Cover（大封面）**： CD 盒拟物展示与曲目信息，单击或右键切换正面封面 / 封底 / 碟面 / 艺人照。
+- **可折叠侧栏**：挂载原生 **Quick Search Toolbar** 实时搜索框与 **Playlist switcher** 列表切换器（未安装对应组件时自动启用内置回退视图），支持autoplaylist。
 
 ---
 
@@ -33,7 +37,7 @@
 | **ESLyric** | `foo_uie_eslyric` | **推荐** | 提供 `lyrics` 标签页原生歌词显示；未装时显示提示页 |
 | **Quick Search Toolbar** | `foo_quicksearch` | **推荐** | 提供侧栏顶部实时搜索框；未装时回退为弹窗搜索按钮 |
 | **Playback Statistics** | `foo_playcount` | **推荐** | 提供 `%rating%` 星级评分与 `%play_count%` 基础播放次数 |
-| **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | 提供 `%recorded_play_count%` 与 `%lastfm_play_count%`，用于在 Tracklist 单行显示曲目播放次数微标 |
+| **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | 提供 `%recorded_play_count%` 与 `%lastfm_play_count%`，可以聚合Last.fm和ListenBrainz在线统计的播放次数和本地播放次数，用于在 Tracklist 单行显示曲目播放次数微标 |
 | **Run services** | `foo_run` | **推荐** | 在 Tracklist 右键菜单中启用自定义外部工具/网页服务 |
 
 > 本主题不依赖旧版 32 位插件（PSS / ELPlaylist / WSH），也无需安装 Spider Monkey Panel 或 Lyrics3。
@@ -41,6 +45,8 @@
 ---
 
 ## 三、快速安装与配置
+
+**重要：安装前请先备份用户配置目录，防止配置UI失败时无法唤出菜单切换回原界面。**
 
 > 以下 `%APPDATA%\foobar2000-v2\` 为默认用户配置目录（便携版请替换为 `foobar2000.exe` 同级的 `profile\` 目录）。
 
