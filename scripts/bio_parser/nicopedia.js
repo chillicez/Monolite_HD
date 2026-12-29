@@ -13,7 +13,7 @@ BioParsers.nicopedia = {
     label: "NicoNico Pedia",
     MAX_BIO_CHARS: 5000,
 
-    _MUSIC_ARTIST_RE: /(ミュージシャン|音楽家|歌手|シンガーソングライター|シンガー|ボーカリスト|ヴォーカリスト|作曲家|作詞家|編曲家|ギタリスト|ベーシスト|ドラマー|ピアニスト|キーボーディスト|ラッパー|音楽プロデューサー|サウンドプロデューサー|演奏家|指揮者|声楽家|ボカロP|ボーカロイドP|歌い手|演奏してみた|同人音楽|東方アレンジ|音楽サークル|バンド|ロックバンド|メタルバンド|音楽ユニット|音楽グループ|アイドルグループ|ボーカルグループ|コーラスグループ|オーケストラ|楽団|DJ|\b(?:musicians?|singers?|vocalists?|songwriters?|composers?|rappers?|djs?|guitarists?|bassists?|drummers?|pianists?|bands?|musical groups?|record producers?|music producers?)\b)/gi,
+    _MUSIC_ARTIST_RE: /(ミュージシャン|音楽家|歌手|シンガーソングライター|シンガー|ボーカリスト|ヴォーカリスト|作曲家|作曲者|作詞家|作詞者|編曲家|編曲者|コンポーザー|アレンジャー|トラックメイカー|サウンドクリエイター|ギタリスト|ベーシスト|ドラマー|ピアニスト|キーボーディスト|ラッパー|音楽プロデューサー|サウンドプロデューサー|演奏家|指揮者|声楽家|ボカロP|ボーカロイドP|ボカロプロデューサー|VOCALOIDプロデューサー|歌い手|演奏してみた|同人音楽|東方アレンジ|音楽サークル|バンド|ロックバンド|メタルバンド|音楽ユニット|音楽グループ|アイドルグループ|ボーカルグループ|コーラスグループ|オーケストラ|楽団|DJ|(?:オリジナル曲|楽曲)(?:を|の)(?:発表|投稿|制作|作成|作曲)|(?:VOCALOID|ボカロ|ボーカロイド|UTAU|CeVIO|Synthesizer\s*V)[^。\n]{0,25}(?:動画投稿者|投稿者|プロデューサー|P)|\b(?:musicians?|singers?|vocalists?|songwriters?|composers?|rappers?|djs?|guitarists?|bassists?|drummers?|pianists?|bands?|musical groups?|record producers?|music producers?)\b)/gi,
 
     _NON_ARTIST_TITLE_RE: /(\(|（)(曲|楽曲|シングル|アルバム|映画|アニメ|ゲーム|漫画|小説|キャラクター|登場人物|地名|用語|曖昧さ回避|album|song|single|film|anime|game)(\)|）)/i,
 
