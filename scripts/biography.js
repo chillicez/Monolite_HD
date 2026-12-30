@@ -74,10 +74,6 @@ const BiographyView = {
         { id: "zh", label: "Wikipedia (ZH)" },
         { id: "ja", label: "Wikipedia (JA)" },
         { id: "en", label: "Wikipedia (EN)" },
-        { id: "theaudiodb", label: "TheAudioDB" },
-        { id: "bgmtv", label: "bgm.tv" },
-        { id: "nicopedia", label: "NicoNico Pedia" },
-        { id: "lastfm", label: "Last.fm" },
         { id: "local", label: "Local Cache Only" }
     ],
     _loadToken: 0,
@@ -100,12 +96,46 @@ const BiographyView = {
         this.localCacheDir = fb.ProfilePath + "mono_lite_HD_cache\\biography\\";
         this.legacyCacheDir = moonRoot + "cache\\biography\\";
         this.scrollW = S(10);
+        this._registerParsers();
         try {
             if (typeof utils.CreateFolder === "function") {
                 utils.CreateFolder(fb.ProfilePath + "mono_lite_HD_cache");
                 utils.CreateFolder(this.localCacheDir);
             }
         } catch (e) {}
+    },
+
+    _parserLabels: {},
+    _PARSER_ORDER: ["theaudiodb", "bgmtv", "nicopedia", "lastfm"],
+
+    _registerParsers() {
+        if (typeof BioParsers === "undefined" || !BioParsers) return;
+        const known = {};
+        for (let i = 0; i < this.SOURCES.length; i++) known[this.SOURCES[i].id] = true;
+        const list = [];
+        const keys = Object.keys(BioParsers);
+        for (let i = 0; i < keys.length; i++) {
+            const p = BioParsers[keys[i]];
+            if (!p || !p.id || !p.label || typeof p.fetch !== "function" || known[p.id]) continue;
+            list.push(p);
+            known[p.id] = true;
+        }
+        list.sort((a, b) => {
+            const ia = this._PARSER_ORDER.indexOf(a.id);
+            const ib = this._PARSER_ORDER.indexOf(b.id);
+            if (ia >= 0 && ib >= 0) return ia - ib;
+            if (ia >= 0) return -1;
+            if (ib >= 0) return 1;
+            return a.id.localeCompare(b.id);
+        });
+        for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            const localIdx = this.SOURCES.findIndex((s) => s.id === "local");
+            if (localIdx >= 0) this.SOURCES.splice(localIdx, 0, { id: p.id, label: p.label });
+            else this.SOURCES.push({ id: p.id, label: p.label });
+            if (this._PARSER_TAGS.indexOf(p.id) < 0) this._PARSER_TAGS.push(p.id);
+            this._parserLabels[p.id] = p.label;
+        }
     },
 
     dispose() {
@@ -824,10 +854,6 @@ const BiographyView = {
         const artist = ctx.artist;
         ctx.sourceId = src;
         const wiki = typeof BioParsers !== "undefined" ? BioParsers.wikipedia : null;
-        const tadb = typeof BioParsers !== "undefined" ? BioParsers.theaudiodb : null;
-        const bgm = typeof BioParsers !== "undefined" ? BioParsers.bgmtv : null;
-        const nico = typeof BioParsers !== "undefined" ? BioParsers.nicopedia : null;
-        const lfm = typeof BioParsers !== "undefined" ? BioParsers.lastfm : null;
 
         if (src === "zh" || src === "ja" || src === "en") {
             let res = null;
@@ -840,51 +866,6 @@ const BiographyView = {
                 ctx,
                 `Wikipedia (${src.toUpperCase()})`,
                 `No biography article found on Wikipedia (${src.toUpperCase()}) for "${artist}".\n\nRight-click -> Biography Source to try another language, TheAudioDB, or Last.fm, or click "Refresh Biography Online" to retry.`
-            );
-            return;
-        }
-
-        if (src === "theaudiodb") {
-            let res = null;
-            try {
-                if (tadb) res = await tadb.fetch(ctx);
-            } catch (e) {}
-            if (ctx.isStale()) return;
-            if (await this._commitParsedResult(ctx, res)) return;
-            await this._commitMetaOnlyFallback(
-                ctx,
-                "TheAudioDB",
-                `No biography found on TheAudioDB for "${artist}".\n\nRight-click -> Biography Source to switch to Wikipedia or another source.`
-            );
-            return;
-        }
-
-        if (src === "bgmtv") {
-            let res = null;
-            try {
-                if (bgm) res = await bgm.fetch(ctx);
-            } catch (e) {}
-            if (ctx.isStale()) return;
-            if (await this._commitParsedResult(ctx, res)) return;
-            await this._commitMetaOnlyFallback(
-                ctx,
-                "bgm.tv",
-                `No biography found on bgm.tv for "${artist}".\n\nRight-click -> Biography Source to switch to Wikipedia or another source.`
-            );
-            return;
-        }
-
-        if (src === "nicopedia") {
-            let res = null;
-            try {
-                if (nico) res = await nico.fetch(ctx);
-            } catch (e) {}
-            if (ctx.isStale()) return;
-            if (await this._commitParsedResult(ctx, res)) return;
-            await this._commitMetaOnlyFallback(
-                ctx,
-                "NicoNico Pedia",
-                `No music-artist article found on NicoNico Pedia for "${artist}".\n\nRight-click -> Biography Source to switch to Wikipedia or another source.`
             );
             return;
         }
@@ -910,18 +891,19 @@ const BiographyView = {
             return;
         }
 
-        if (src === "lastfm") {
-            if (!ctx.apiKey) ctx.hadTransientError = true;
+        const parser = typeof BioParsers !== "undefined" ? BioParsers[src] : null;
+        if (parser && typeof parser.fetch === "function") {
             let res = null;
             try {
-                if (lfm) res = await lfm.fetch(ctx);
+                res = await parser.fetch(ctx);
             } catch (e) {}
             if (ctx.isStale()) return;
             if (res && !res.error && await this._commitParsedResult(ctx, res)) return;
+            const label = (res && res.sourceLabel) || parser.label || src;
             await this._commitMetaOnlyFallback(
                 ctx,
-                (res && res.sourceLabel) || "Last.fm",
-                (res && res.message) || `Failed to fetch biography from Last.fm for "${artist}".`
+                label,
+                (res && res.message) || `No biography found on ${label} for "${artist}".\n\nRight-click -> Biography Source to switch to Wikipedia or another source.`
             );
         }
     },
@@ -967,7 +949,7 @@ const BiographyView = {
     },
 
     // --- Local cache & image management ------------------------------------
-    _PARSER_TAGS: ["wikipedia_zh", "wikipedia_ja", "wikipedia_en", "theaudiodb", "bgmtv", "nicopedia", "lastfm"],
+    _PARSER_TAGS: ["wikipedia_zh", "wikipedia_ja", "wikipedia_en"],
 
     _sanitizeFilename(name) {
         return name.replace(/[\\\/:*?"<>|]/g, "_").trim();
@@ -1231,19 +1213,15 @@ const BiographyView = {
             legacyRoots.push(this.legacyCacheDir);
         }
 
-        const tagLabelMap = {
+        const tagLabelMap = Object.assign({
             wikipedia_zh: "Wikipedia (ZH)",
             wikipedia_ja: "Wikipedia (JA)",
-            wikipedia_en: "Wikipedia (EN)",
-            theaudiodb: "TheAudioDB",
-            bgmtv: "bgm.tv",
-            nicopedia: "NicoNico Pedia",
-            lastfm: "Last.fm"
-        };
+            wikipedia_en: "Wikipedia (EN)"
+        }, this._parserLabels);
 
         if (src === "auto" || src === "local") {
             const tags = src === "local"
-                ? ["wikipedia_zh", "wikipedia_ja", "wikipedia_en", "theaudiodb", "bgmtv", "nicopedia", "lastfm"]
+                ? this._PARSER_TAGS.slice()
                 : ["wikipedia_zh", "wikipedia_ja", "wikipedia_en"];
 
             // 1) New per-artist directory (<first>/<artist>/<artist>.<tag>.txt)

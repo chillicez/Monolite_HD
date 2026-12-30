@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.6] - 2026-12-30
+- **Biography Parser 模块化动态加载**：
+  - `main.js` 改为自动扫描并加载 `scripts/bio_parser/*.js`，无需逐一硬编码文件名。
+  - `biography.js` 统一从各 parser 读取名称与解析入口，自动注册来源菜单、缓存标签与请求分发。
+
 ## [1.5] - 2026-12-30
 - **Biography 解析覆盖扩展**：
   - 修复英文维基将游戏/电影配乐家（如 `Yuzo Koshiro`、`Hans Zimmer`）误判为作品条目丢弃的问题，并拦截 `discography` / `filmography` 等作品列表页。

@@ -38,13 +38,13 @@ include(MOON_ROOT + "scripts\\common.js");
 include(MOON_ROOT + "scripts\\window.js");
 include(MOON_ROOT + "scripts\\cover.js");
 include(MOON_ROOT + "scripts\\tracklist.js");
-include(MOON_ROOT + "scripts\\bio_parser\\musicbrainz.js");
-include(MOON_ROOT + "scripts\\bio_parser\\discogs.js");
-include(MOON_ROOT + "scripts\\bio_parser\\wikipedia.js");
-include(MOON_ROOT + "scripts\\bio_parser\\theaudiodb.js");
-include(MOON_ROOT + "scripts\\bio_parser\\bgmtv.js");
-include(MOON_ROOT + "scripts\\bio_parser\\nicopedia.js");
-include(MOON_ROOT + "scripts\\bio_parser\\lastfm.js");
+const BioParsers = {};
+try {
+    const parserFiles = utils.Glob(MOON_ROOT + "scripts\\bio_parser\\*.js").sort();
+    for (let i = 0; i < parserFiles.length; i++) {
+        include(parserFiles[i]);
+    }
+} catch (e) {}
 include(MOON_ROOT + "scripts\\biography.js");
 include(MOON_ROOT + "scripts\\library.js");
 

@@ -10,8 +10,6 @@
 //   5. Artist name/alias search (final fallback)
 // ============================================================================
 
-const BioParsers = {};
-
 BioParsers.musicbrainz = {
     id: "musicbrainz",
     label: "MusicBrainz",

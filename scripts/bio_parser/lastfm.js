@@ -33,6 +33,7 @@ BioParsers.lastfm = {
         const artist = ctx.artist;
         const key = (ctx.apiKey || "").trim();
         if (!key) {
+            ctx.hadTransientError = true;
             return {
                 error: true,
                 sourceLabel: this.label,
