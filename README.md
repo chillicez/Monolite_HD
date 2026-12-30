@@ -8,20 +8,20 @@
 
 - **4K 高分屏适配**：全套 4x 超分与矢量重绘贴图，支持自动系统 DPI 及 `100% ~ 250%` 手动缩放（顶栏设置菜单一键切换）。
 - **顶栏与底栏控制**：
-  - 顶栏：左侧边栏开关、`tracklist` / `library` / `bio` / `lyrics` / `cover` 五大视图切换、设置菜单（内嵌 foobar2000 原生 `File / Edit / View / Playback / Library / Help` 根菜单）、一键折叠/展开专辑组。
-  - 底栏：播放控制、对数音量滑块、进度条（支持拖拽与滚轮快进/快退）、播放顺序切换、首选项入口。
+  - 顶栏：包括边栏开关、`tracklist` / `library` / `bio` / `lyrics` / `cover` 五大视图切换、设置菜单（内嵌 foobar2000 原生 `File / Edit / View / Playback / Library / Help` 根菜单）、折叠/展开专辑组。
+  - 底栏：播放控制、对数音量滑块、进度条、播放顺序切换、首选项入口。
 - **Tracklist（播放列表）**：
-  - 专辑分组与多 Disc 聚合、  支持显示`%discsubtitle%` 分碟标题。点击分组艺人名称直接生成该艺人的播放列表。
-  - 单行歌曲信息支持显示星级和播放次数统计（播放次数统计按 `%recorded_play_count% → %lastfm_play_count% → %play_count%` 回退，`%recorded_play_count%`需要最新的beta版foo_enhanced_playcount才能支持）
-  - 超长歌名/艺人自动渐隐截断（播放时自动慢速左右滚动防遮挡）
-  - 支持折叠和展开显示专辑曲目（右键支持开启 `Auto Expand/Collapse Playing Group` 在折叠模式下跨专辑切歌时自动折叠上一组并展开新组）
-  - 键盘导航（`Ctrl+A` / `Delete` / `Enter` / 方向键 / `PgUp` / `PgDn`）及完整 foobar2000 原生右键菜单。
+  - 按专辑分组，支持多 Disc 聚合、  支持显示分碟标题（对应metadata `discsubtitle`）。点击分组艺人名称直接生成该艺人的播放列表。
+  - 单行歌曲信息支持显示星级和播放次数统计（播放次数统计按 `%recorded_play_count% → %lastfm_play_count% → %play_count%` 回退）
+  - 超长歌名/艺人自动渐隐截断（支持悬浮显示全信息，播放时自动慢速左右滚动防遮挡）
+  - 支持折叠和展开显示专辑曲目（右键支持开启 `Auto Expand/Collapse Playing Group`， 在折叠模式下跨专辑切歌时自动折叠上一组并展开新组）
+  - 键盘导航（`Ctrl+A` / `Delete` / `Enter` / 方向键 / `PgUp` / `PgDn`）及完整的 foobar2000 原生右键菜单。
 - **Biography（歌手简介）**：
-  - 模块化多源支持：内置支持解析 Wikipedia（中文 / 日文 / 英文，支持音乐艺人校验与消歧义页匹配）、**TheAudioDB**（支持多语言切换按钮）、**bgm.tv**、**NicoNico Pedia（ニコニコ大百科）**、Last.fm（需自备 API Key）以及仅读取本地缓存。
-  - 统一聚合 **MusicBrainz**（优先通过 `MUSICBRAINZ_ARTISTID` / `ALBUMID` / `RELEASEGROUPID` 解析）与 **Discogs**（需自备个人 Access Token，优先 `DISCOGS_ARTIST_ID` / `RELEASE_ID`解析）结构化信息作为简介头，并在右上角提供可点击的来源与 `MusicBrainz` / `Discogs` 按钮。
-  - 右键菜单支持 `Clear Artist Image`、`Clear Artist Biography`、`Mark Biography as Incorrect`（跳过错误页面）、`Reset Incorrect Marks` 及 `Disable Biography Lookup`。
+  - 内置脚本支持解析 Wikipedia（中文 / 日文 / 英文，支持音乐艺人校验与消歧义页匹配）、**TheAudioDB**（支持多语言切换按钮）、**bgm.tv**、**NicoNico Pedia（ニコニコ大百科）**、Last.fm（需自备 API Key）以及仅读取本地缓存。若不想联网检索可以关闭网络解析功能。
+  - 统一聚合 **MusicBrainz**（优先通过 `MUSICBRAINZ_ARTISTID` / `ALBUMID` / `RELEASEGROUPID` 解析）与 **Discogs**（优先通过 `DISCOGS_ARTIST_ID` / `RELEASE_ID`解析，需自备个人 Access Token）结构化信息作为简介头，并在右上角提供可点击的来源与 `MusicBrainz` / `Discogs` 按钮。
+  - 右键菜单支持清除图片，清除艺人简介，错误页面标记等功能。
 - **Library（媒体库）**：内置四模式目录树（按艺人/专辑、按专辑、按流派/艺人、按文件夹），支持关键词/查询语法筛选与双击播放。
-- **Lyrics（歌词）**：无缝嵌入原生 **ESLyric** 歌词面板。
+- **Lyrics（歌词）**：无缝嵌入 **ESLyric** 歌词面板。
 - **Cover（大封面）**： CD 盒拟物展示与曲目信息，单击或右键切换正面封面 / 封底 / 碟面 / 艺人照。
 - **可折叠侧栏**：挂载原生 **Quick Search Toolbar** 实时搜索框与 **Playlist switcher** 列表切换器（未安装对应组件时自动启用内置回退视图），支持autoplaylist。
 
@@ -45,8 +45,8 @@
 | **JSplitter** | `foo_uie_jsplitter` | **必需** | [GitHub](https://github.com/dima-lur/jsplitter)（实测 v4.4.8） | 根容器与脚本引擎 |
 | **ESLyric** | `foo_uie_eslyric` | **推荐** | [GitHub Releases](https://github.com/ESLyric/release) | 提供 `lyrics` 标签页原生歌词显示；未装时显示提示页 |
 | **Quick Search Toolbar** | `foo_quicksearch` | **推荐** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_quicksearch) | 提供侧栏顶部实时搜索框；未装时回退为弹窗搜索按钮 |
-| **Playback Statistics** | `foo_playcount` | **推荐** | [foobar2000 官方组件库](https://www.foobar2000.org/components/view/foo_playcount)（官方出品） | 提供 `%rating%` 星级评分与 `%play_count%` 基础播放次数 |
-| **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_enhanced_playcount) | 提供 `%recorded_play_count%`（最新 beta 版）与 `%lastfm_play_count%`，聚合 Last.fm / ListenBrainz 在线与本地播放次数 |
+| **Playback Statistics** | `foo_playcount` | **推荐** | [foobar2000 官方](https://www.foobar2000.org/components/view/foo_playcount) | 提供 `%rating%` 星级评分与 `%play_count%` 基础播放次数 |
+| **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_enhanced_playcount) | 提供 `%recorded_play_count%`（需最新 beta 版）与 `%lastfm_play_count%`，聚合 Last.fm / ListenBrainz 在线与本地播放次数 |
 
 > 本主题不依赖旧版 32 位插件（PSS / ELPlaylist / WSH），也无需安装 Spider Monkey Panel 或 Lyrics3。
 
@@ -68,23 +68,23 @@
 %APPDATA%\foobar2000-v2\mono_lite_HD\
 ```
 
-### 第 3 步：创建 Columns UI 布局
+### 第 3 步：创建 Columns UI 布局并加载主脚本
 1. 打开 `File → Preferences → Display → Columns UI → Layout`。
 2. 点击 `New` 新建一个预设（例如命名为 `MonoLite HD`，不影响原有主题）。
-3. 将根面板设为 **`Splitter`**，在其下方添加一个 **`JSplitter`** 面板，点 `Apply`。
-
-### 第 4 步：挂载子面板（可选但推荐）
-右键刚添加的 JSplitter 面板 → `Configure panel...` → 切换到 **`Panels`** 页 → 点击 `Add New UI Element...`，依次添加以下子面板（脚本会自动按名称识别、隐藏标题栏并自动排版，无需手动调整位置）：
-- **Quick Search Toolbar**（侧栏搜索框）
-- **Playlist switcher**（侧栏播放列表）
-- **ESLyric**（歌词页）
-
-### 第 5 步：加载主脚本
-在 JSplitter 配置窗口切换到 **`Script`** 页，清空默认内容并填入以下一行代码，点击 `OK` 生效：
-
+3. 右键选中下方的Layout设置框中的根节点‘Playlist view’，选择Remove删除。右键：Add panel→Contianers→**JSplitter**，点击Layout设置框下方的`Apply`（不是最右下角整个设置页面的`Apply`）。
+4. 选中**JSplitter**，点击右边下方的`Configure panel...`，在弹出对话框中点击右下的`Edit script...`，在弹出文本编辑器中清空默认内容并填入以下一行代码，保存并关闭：
 ```javascript
 include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
 ```
+
+### 第 4 步：挂载子面板（可选但推荐）
+右键刚添加的 JSplitter 面板 → `Add Child`，依次添加以下子面板（脚本会自动按名称识别并自动排版，无需手动调整位置），点击`Apply`：
+- Toolbars→**Quick Search Toolbar**（侧栏搜索框）
+- Panels→**Playlist switcher**（侧栏播放列表）
+- Panels→**ESLyric**（歌词页）
+
+### 第 5 步：启用Columns UI
+选择Preferences左侧Display，User interface module选择Columns UI，`Apply`生效。
 
 > 首次加载成功后，建议正常退出一次 foobar2000（`File → Exit`）以保存配置。**请勿手工编辑** `foo_ui_columns.dll.cfg`，所有设置均通过界面菜单调整。
 
@@ -97,10 +97,6 @@ include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
 - **ESLyric 浅色协调推荐**：在 ESLyric `Panel Options` 中将字体设为 `Microsoft YaHei UI 15pt`，高亮色 `#2D3E0C`、普通色 `#5B6472`、背景设为 `Image` 并开启 `Blend (85%)` + `Blur (70%)`。
 - **贴图显示空白**：确认 `%APPDATA%\foobar2000-v2\mono_lite_HD\scripts\common.js` 与 `images\play.png` 路径完整；如需从其他路径加载，可在 JSplitter `Panel properties...` 中设置 `MonoLite.RootPath`。
 - **窗口无标题栏或无法缩放**：点击顶栏菜单 `≡` → `Restore Native Title Bar & Resizing`；若曾用过无边框主题，可在 `Preferences → UI Wizard` 将 Frame style 设为 `Default`。
-- **程序标题栏显示播放时间与曲目全长**：打开 `File → Preferences → Display → Columns UI → Main`，在 **Main window title format script** 中填入：
-  ```text
-  $if(%isplaying%,[%artist% - ]%title%[  '('%playback_time%[ / %length%]')']  -  foobar2000,foobar2000)
-  ```
 
 ---
 
