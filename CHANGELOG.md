@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.1] - 2027-01-01
+- **清理未使用贴图与旧构建脚本**：
+  - 删除不再被主题引用的 5 张贴图：`images/album_list.png`（旧 PSS 底栏遗留）、`images/prev_rew.png`、`images/prev_rew_h.png`、`images/next_ff.png`、`images/next_ff_h.png`（2026-12-29 换用标准上一曲/下一曲图标后保留的旧双三角图）。
+  - 从仓库移除 `tools/build_hd_assets.py`（旧版 waifu2x 4x AI 超分构建脚本，其负责的标签与按钮图标已由矢量重绘脚本取代；保留在用的 `disc.png`、`sb_knob.png`、`splitter.png`、`sb_bg.*`、`cd_cover/*` 贴图不再需要该脚本重建）。
+  - `tools/build_control_icons.py` 同步移除 `prev_rew` / `next_ff` 生成分支，重新生成 24 张图标与现有 `images/` 逐字节一致。
+
 ## [1.7] - 2026-12-31
 - **侧栏 Quick Search 整行重绘与框内直输**：
   - 以主题自绘搜索行替换原生 `foo_quicksearch` 工具栏（原生子面板始终隐藏）：高清扁平放大镜图标 `images/qs_search.png` / `qs_search_h.png`（4x 超采样生成、按 DPI 缩放）、圆角白底输入框、占位文字 `Search…` 与右侧 `×` 清空按钮。
