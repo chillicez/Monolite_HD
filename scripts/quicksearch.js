@@ -41,6 +41,7 @@ const QuickSearch = {
     },
     RESULTS_PLAYLIST: "#QuickSearch",
     _REUSE_PLAYLIST_RE: /^#quicksearch(\s*\[.*\])?$/i,
+    SORT_FORMAT: "%album artist% | %date% | %album% | $num(%discnumber%,4) | $num(%tracknumber%,4) | %path_sort%",
     MAX_HISTORY: 16,
     MAX_FAVORITES: 16,
     _pluginInstalled: null,
@@ -373,6 +374,11 @@ const QuickSearch = {
             return;
         }
         const count = items ? items.Count : 0;
+        if (count > 1 && typeof items.OrderByFormat === "function") {
+            try {
+                items.OrderByFormat(fb.TitleFormat(this.SORT_FORMAT), 1);
+            } catch (e) {}
+        }
 
         let target = -1;
         try {
