@@ -23,7 +23,7 @@
 - **Library（媒体库）**：内置四模式目录树（按艺人/专辑、按专辑、按流派/艺人、按文件夹），支持关键词/查询语法筛选与双击播放。
 - **Lyrics（歌词）**：无缝嵌入 **ESLyric** 歌词面板。
 - **Cover（大封面）**： CD 盒拟物展示与曲目信息，单击或右键切换正面封面 / 封底 / 碟面 / 艺人照。
-- **可折叠侧栏**：主题自绘 **Quick Search** 搜索行（高清扁平放大镜图标，随 DPI 缩放；悬停图标高亮、框体强调色描边；点击图标弹出复刻工具栏的菜单：`Search...` / `Search in` / `Tags` / `Match` / `New Playlist` / `New AutoPlaylist` / `History` / `Favorites` / `Preferences...`；点击框体输入查询，结果写入 `Quick Search` 播放列表或新建列表/自动播放列表，无结果时红框提示；选项、历史与收藏自动持久化）与 **Playlist switcher** 列表切换器（未安装对应组件时自动启用内置回退视图），支持autoplaylist。
+- **可折叠侧栏**：主题自绘 **Quick Search** 搜索行（框内直接输入、高清扁平放大镜图标、复刻工具栏菜单、选项/历史/收藏持久化，未装 `foo_quicksearch` 时自动降级为直接检索媒体库）与 **Playlist Switcher** 播放列表切换器（完整跟随 4K 缩放，与 Tracklist 统一的深灰播放行/橄榄绿激活行/悬停高亮、支持拖拽排序、拖放加歌、Autoplaylist 标识与右键管理菜单，无需挂载原生组件）。
 
 ---
 
@@ -41,7 +41,7 @@
 | 插件 | 文件名 | 级别 | 获取地址 / 来源 | 说明 |
 | --- | --- | --- | --- | --- |
 | **foobar2000 2.x (x64)** | `foobar2000.exe` | **必需** | [官网下载](https://www.foobar2000.org/download)（官方主程序） | 64 位主程序（实测 v2.25.9 x64） |
-| **Columns UI** | `foo_ui_columns` | **必需** | [GitHub Releases](https://github.com/reupen/columns_ui/releases) | 承载布局预设，并提供侧栏 `Playlist switcher` 面板 |
+| **Columns UI** | `foo_ui_columns` | **必需** | [GitHub Releases](https://github.com/reupen/columns_ui/releases) | 承载布局预设 |
 | **JSplitter** | `foo_uie_jsplitter` | **必需** | [GitHub](https://github.com/dima-lur/jsplitter)（实测 v4.4.8） | 根容器与脚本引擎 |
 | **ESLyric** | `foo_uie_eslyric` | **推荐** | [GitHub Releases](https://github.com/ESLyric/release) | 提供 `lyrics` 标签页原生歌词显示；未装时显示提示页 |
 | **Quick Search Toolbar** | `foo_quicksearch` | **可选** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_quicksearch) | 侧栏搜索行已由主题自绘（内置同等菜单与搜索功能）；若已挂载该原生面板会被自动隐藏，无需安装 |
@@ -78,10 +78,9 @@ include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
 ```
 
 ### 第 4 步：挂载子面板（可选但推荐）
-右键刚添加的 JSplitter 面板 → `Add Child`，依次添加以下子面板（脚本会自动按名称识别并自动排版，无需手动调整位置），点击`Apply`：
-- Toolbars→**Quick Search Toolbar**（可选；侧栏搜索行已由主题自绘，已挂载的原生面板会自动隐藏）
-- Panels→**Playlist switcher**（侧栏播放列表）
+右键刚添加的 JSplitter 面板 → `Add Child`，添加以下子面板（脚本会自动按名称识别并自动排版，无需手动调整位置），点击`Apply`：
 - Panels→**ESLyric**（歌词页）
+- Toolbars→**Quick Search Toolbar**（可选；侧栏搜索行与播放列表均已由主题自绘，已挂载的原生面板会自动隐藏）
 
 ### 第 5 步：启用Columns UI
 选择Preferences左侧Display，User interface module选择Columns UI，`Apply`生效。
