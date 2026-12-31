@@ -47,6 +47,7 @@ try {
 } catch (e) {}
 include(MOON_ROOT + "scripts\\biography.js");
 include(MOON_ROOT + "scripts\\library.js");
+include(MOON_ROOT + "scripts\\quicksearch.js");
 
 // --- Shell State & Child Panel Controller ---
 const Shell = {
@@ -72,6 +73,11 @@ const Shell = {
     pboRect: { x: 0, y: 0, w: 0, h: 0 },
     viewport: { x: 0, y: 0, w: 0, h: 0 },
     sidebarRect: { x: 0, y: 0, w: 0, h: 0 },
+    qsRect: { x: 0, y: 0, w: 0, h: 0 },
+    qsIconRect: { x: 0, y: 0, w: 0, h: 0 },
+    qsTextRect: { x: 0, y: 0, w: 0, h: 0 },
+    qsHoverIcon: false,
+    qsHoverBox: false,
     fallbackPlHover: -1,
     fallbackPlScroll: 0,
 
@@ -183,6 +189,16 @@ const Shell = {
 
         this.viewport = { x: contentX, y: contentY, w: contentW, h: contentH };
         this.sidebarRect = { x: 0, y: contentY, w: sideOffset, h: contentH };
+
+        // Sidebar Quick Search row (theme-drawn, replaces the native foo_quicksearch toolbar)
+        const qsX = S(5);
+        const qsY = contentY + S(3);
+        const qsW = Math.max(0, this.sideW - S(11));
+        const qsH = S(24);
+        const qsIconW = qsH;
+        this.qsRect = { x: qsX, y: qsY, w: qsW, h: qsH };
+        this.qsIconRect = { x: qsX, y: qsY, w: qsIconW, h: qsH };
+        this.qsTextRect = { x: qsX + qsIconW + S(1), y: qsY, w: Math.max(0, qsW - qsIconW - S(8)), h: qsH };
 
         // Responsive Top Bar layout (fits smoothly even below 1/4 of a 4K screen!)
         const rightToolsW = S(84);
@@ -364,24 +380,23 @@ const Shell = {
         const contentX = this.viewport.x;
         const contentW = this.viewport.w;
 
-        // 1. Left Popup Sidebar: Quick Search Toolbar + Playlist Switcher
+        // 1. Left Popup Sidebar: Theme-drawn Quick Search row + Playlist Switcher
         const pQS = this.findChildPanel("quicksearch");
         const pPL = this.findChildPanel("playlists");
-        const qsH = S(26); // Quick Search Toolbar: at least one track row tall (TracklistView.rowH = S(26)), scales with DPI / font zoom
+        const qsH = S(26); // Quick Search row reserve (matches TracklistView.rowH = S(26))
+
+        // The sidebar search row is painted by paintQuickSearchRow()/QuickSearch.
+        // Keep the native Quick Search Toolbar hidden even when it is mounted.
+        if (pQS) pQS.Show(false);
 
         if (this.sidebarOpen && contentH > qsH) {
             const lw = S1(1);
-            if (pQS) {
-                pQS.Move(S(2), contentY + S(2), Math.max(0, this.sideW - S(2) - lw - S(1)), qsH, false);
-                pQS.Show(true);
-            }
             if (pPL) {
-                const topOffset = pQS ? (S(2) + qsH + S(1)) : S(2);
+                const topOffset = S(2) + qsH + S(1);
                 pPL.Move(0, contentY + topOffset, Math.max(0, this.sideW - lw), Math.max(0, contentH - topOffset), false);
                 pPL.Show(true);
             }
         } else {
-            if (pQS) pQS.Show(false);
             if (pPL) pPL.Show(false);
         }
 
@@ -421,8 +436,50 @@ const Shell = {
     toggleSidebar() {
         this.sidebarOpen = !this.sidebarOpen;
         window.SetProperty("MonoLite.SidebarOpen", this.sidebarOpen);
+        this.qsHoverIcon = false;
+        this.qsHoverBox = false;
         this.layout();
         window.Repaint();
+    },
+
+    repaintQuickSearch() {
+        if (!this.sidebarOpen) return;
+        window.RepaintRect(this.sidebarRect.x, this.sidebarRect.y, this.sidebarRect.w, S(32));
+    },
+
+    paintQuickSearchRow(gr) {
+        const r = this.qsRect;
+        if (r.w <= 0 || r.h <= 0) return;
+        const qs = QuickSearch.load();
+        const rad = S(4);
+        const hov = this.qsHoverBox || this.qsHoverIcon;
+        const noRes = qs.lastCount === 0 && !!qs.lastQuery;
+        const borderCol = noRes ? RGB(198, 96, 84) : (hov ? COL.accent : COL.sideBorder);
+
+        gr.FillRoundRect(r.x, r.y, r.w, r.h, rad, rad, COL.white);
+        gr.DrawRoundRect(r.x, r.y, r.w, r.h, rad, rad, S1(1), borderCol);
+
+        // Magnifier icon (HD flat glyph, DPI-scaled) with hover highlight
+        const ir = this.qsIconRect;
+        if (this.qsHoverIcon) {
+            const pad = S(3);
+            gr.FillRoundRect(ir.x + pad, ir.y + pad, ir.w - pad * 2, ir.h - pad * 2, S(5), S(5), RGBA(147, 170, 50, 38));
+        }
+        const isz = S(16);
+        const icon = SkinImages.getResized(this.qsHoverIcon ? "qs_search_h.png" : "qs_search.png", isz, isz);
+        drawImg(gr, icon, ir.x + Math.round((ir.w - isz) / 2), ir.y + Math.round((ir.h - isz) / 2), isz, isz, 255);
+
+        // Last query / placeholder
+        const tr = this.qsTextRect;
+        if (tr.w > 0) {
+            const f = Fonts.get(11, 0);
+            gr.SetTextRenderingHint(5);
+            if (qs.lastQuery) {
+                gr.GdiDrawText(qs.lastQuery, f, noRes ? RGB(190, 70, 60) : COL.rowText, tr.x, tr.y, tr.w, tr.h, DT_LV);
+            } else {
+                gr.GdiDrawText("Search\u2026", f, COL.grpSub, tr.x, tr.y, tr.w, tr.h, DT_LV);
+            }
+        }
     },
 
     switchTab(tab) {
@@ -506,17 +563,12 @@ const Shell = {
         gr.FillSolidRect(sb.x, sb.y, sb.w, lw, COL.white);
         gr.FillSolidRect(sb.x + sb.w - lw, sb.y, lw, sb.h, COL.sideBorder);
 
-        const hasQS = !!this.findChildPanel("quicksearch");
         const hasPL = !!this.findChildPanel("playlists");
 
+        // Theme-drawn Quick Search row (replaces the native foo_quicksearch toolbar)
+        this.paintQuickSearchRow(gr);
+
         let listTop = sb.y + S(32);
-        if (!hasQS) {
-            // Clickable fallback search button that opens Quick Search / Library Search
-            const qx = sb.x + S(6), qy = sb.y + S(4), qw = sb.w - S(13), qh = S(24);
-            gr.FillRoundRect(qx, qy, qw, qh, S(4), S(4), COL.white);
-            gr.DrawRoundRect(qx, qy, qw, qh, S(4), S(4), 1, COL.sideBorder);
-            gr.GdiDrawText("搜索曲库 (点击或挂载 Quick Search)", Fonts.get(11, 0), COL.grpSub, qx + S(8), qy, qw - S(12), qh, DT_LV);
-        }
 
         if (!hasPL) {
             // Built-in interactive Playlist Switcher fallback via plman
@@ -708,6 +760,35 @@ const Shell = {
             return;
         }
 
+        // Sidebar Quick Search row hover (icon highlight + hand cursor)
+        if (this.sidebarOpen && this._inRect(x, y, this.qsRect)) {
+            const overIcon = this._inRect(x, y, this.qsIconRect);
+            if (!this.qsHoverBox || this.qsHoverIcon !== overIcon) {
+                if (this.hoverId) {
+                    this.hoverId = null;
+                    window.RepaintRect(0, 0, this.ww, this.topH);
+                    window.RepaintRect(0, this.wh - this.botH, this.ww, this.botH);
+                }
+                this.qsHoverBox = true;
+                this.qsHoverIcon = overIcon;
+                window.SetCursor(IDC_HAND);
+                const qs = QuickSearch.load();
+                this._setTip(overIcon
+                    ? "Quick Search Options"
+                    : (qs.lastQuery
+                        ? (qs.lastCount === 0 ? "No results for \"" + qs.lastQuery + "\" \u2014 click to edit" : "Quick Search \u2014 click to edit")
+                        : "Quick Search \u2014 click to type"));
+                this.repaintQuickSearch();
+            }
+            return;
+        }
+        if (this.qsHoverBox || this.qsHoverIcon) {
+            this.qsHoverBox = false;
+            this.qsHoverIcon = false;
+            this._setTip("");
+            this.repaintQuickSearch();
+        }
+
         // Top / Bottom Chrome Buttons
         const btn = this._findButton(x, y);
         const newHover = btn ? btn.id : (this._inRect(x, y, this.pboRect) ? "pbo" : null);
@@ -773,6 +854,21 @@ const Shell = {
             this.downId = btn.id;
             return;
         }
+        // Sidebar Quick Search row: icon opens the options menu, box opens the query input
+        if (this.sidebarOpen && this._inRect(x, y, this.qsRect)) {
+            if (this._inRect(x, y, this.qsIconRect)) {
+                this.qsHoverBox = true;
+                this.qsHoverIcon = true;
+                this.repaintQuickSearch();
+                QuickSearch.showMenu(x, y);
+                this.qsHoverBox = false;
+                this.qsHoverIcon = false;
+                this.repaintQuickSearch();
+            } else {
+                QuickSearch.prompt();
+            }
+            return;
+        }
         // If the native title bar could not be restored, allow dragging the window by the empty top bar
         if (y >= 0 && y < this.topH && WindowGuard.beginMove()) {
             return;
@@ -797,10 +893,6 @@ const Shell = {
 
         // Fallback sidebar click
         if (this.sidebarOpen && this._inRect(x, y, this.sidebarRect)) {
-            if (!this.findChildPanel("quicksearch") && y < this.sidebarRect.y + S(30)) {
-                this.runFallbackQuickSearch();
-                return;
-            }
             if (!this.findChildPanel("playlists")) {
                 const listTop = this.sidebarRect.y + S(32);
                 const idx = Math.floor((y - listTop + this.fallbackPlScroll) / S(26));
@@ -866,6 +958,13 @@ const Shell = {
     },
 
     onMouseRUp(x, y, mask) {
+        if (this.sidebarOpen && this._inRect(x, y, this.qsRect)) {
+            QuickSearch.showMenu(x, y);
+            this.qsHoverBox = false;
+            this.qsHoverIcon = false;
+            this.repaintQuickSearch();
+            return true;
+        }
         if (y <= this.topH || y >= this.wh - this.botH) {
             this.showThemeSettingsMenu(x, y);
             return true;
@@ -905,29 +1004,7 @@ const Shell = {
     },
 
     runFallbackQuickSearch() {
-        try {
-            const q = utils.InputBox(window.ID, "输入搜索词或 foobar2000 查询语法（例如艺人、专辑、歌名）：\n提示：在 JSplitter 中添加子面板「Quick Search Toolbar」即可获得嵌入式实时搜索框。", "Quick Search", "", true /* error_on_cancel */);
-            if (q && q.trim()) {
-                const term = q.trim();
-                let items = null;
-                const lib = fb.GetLibraryItems();
-                try {
-                    const queryExpr = term.indexOf(" HAS ") >= 0 || term.indexOf(" IS ") >= 0 || term.indexOf("%") >= 0
-                        ? term
-                        : `%artist% HAS ${term} OR %album% HAS ${term} OR %title% HAS ${term} OR %album artist% HAS ${term}`;
-                    items = fb.GetQueryItems(lib, queryExpr);
-                } catch (err) {
-                    items = fb.GetQueryItems(lib, `%title% HAS ${term}`);
-                }
-                const plIdx = plman.FindOrCreatePlaylist("Quick Search", false);
-                plman.ClearPlaylist(plIdx);
-                if (items && items.Count > 0) {
-                    plman.InsertPlaylistItems(plIdx, 0, items, false);
-                }
-                plman.ActivePlaylist = plIdx;
-                if (this.activeTab !== "tracklist") this.switchTab("tracklist");
-            }
-        } catch (e) {}
+        QuickSearch.prompt();
     },
 
     showPlaybackOrderMenu(x, y) {
@@ -1087,6 +1164,11 @@ function on_mouse_leave() {
     }
     if (Shell.fallbackPlHover !== -1) {
         Shell.fallbackPlHover = -1;
+        needRepaint = true;
+    }
+    if (Shell.qsHoverBox || Shell.qsHoverIcon) {
+        Shell.qsHoverBox = false;
+        Shell.qsHoverIcon = false;
         needRepaint = true;
     }
     if (needRepaint) window.Repaint();

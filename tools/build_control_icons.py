@@ -352,6 +352,30 @@ def pbo_dropdown():
     return downsample(img, w, h)
 
 
+def search_icon(hover=False):
+    """Modern flat magnifier glyph for the sidebar Quick Search row (128x128 master)."""
+    w = h = 128
+    col = ACCENT if hover else (92, 96, 104)
+    W = w * SS
+    m = Image.new("L", (W, W), 0)
+    d = ImageDraw.Draw(m)
+    cx, cy, r, sw = 53.0, 53.0, 27.0, 10.0
+    # ring: outer disc minus inner hole
+    d.ellipse(((cx - r - sw / 2) * SS, (cy - r - sw / 2) * SS,
+               (cx + r + sw / 2) * SS, (cy + r + sw / 2) * SS), fill=255)
+    d.ellipse(((cx - r + sw / 2) * SS, (cy - r + sw / 2) * SS,
+               (cx + r - sw / 2) * SS, (cy + r - sw / 2) * SS), fill=0)
+    # handle (45 degrees, round caps)
+    hw = 11.0
+    p0, p1 = (72.0, 72.0), (101.0, 101.0)
+    d.line([(p0[0] * SS, p0[1] * SS), (p1[0] * SS, p1[1] * SS)], fill=255, width=int(round(hw * SS)))
+    rr = hw * SS / 2.0
+    for (px, py) in (p0, p1):
+        d.ellipse((px * SS - rr, py * SS - rr, px * SS + rr, py * SS + rr), fill=255)
+    img = glyph_layer(w, h, m, col, col)
+    return downsample(img, w, h)
+
+
 # ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
@@ -387,6 +411,8 @@ def main():
     for k in range(7):
         save("pbo_%d.png" % k, pbo_icon(k))
     save("pbo_dropdown.png", pbo_dropdown())
+    save("qs_search.png", search_icon(False))
+    save("qs_search_h.png", search_icon(True))
 
     if args.preview:
         os.makedirs(args.preview, exist_ok=True)

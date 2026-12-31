@@ -23,7 +23,7 @@
 - **Library（媒体库）**：内置四模式目录树（按艺人/专辑、按专辑、按流派/艺人、按文件夹），支持关键词/查询语法筛选与双击播放。
 - **Lyrics（歌词）**：无缝嵌入 **ESLyric** 歌词面板。
 - **Cover（大封面）**： CD 盒拟物展示与曲目信息，单击或右键切换正面封面 / 封底 / 碟面 / 艺人照。
-- **可折叠侧栏**：挂载原生 **Quick Search Toolbar** 实时搜索框与 **Playlist switcher** 列表切换器（未安装对应组件时自动启用内置回退视图），支持autoplaylist。
+- **可折叠侧栏**：主题自绘 **Quick Search** 搜索行（高清扁平放大镜图标，随 DPI 缩放；悬停图标高亮、框体强调色描边；点击图标弹出复刻工具栏的菜单：`Search...` / `Search in` / `Tags` / `Match` / `New Playlist` / `New AutoPlaylist` / `History` / `Favorites` / `Preferences...`；点击框体输入查询，结果写入 `Quick Search` 播放列表或新建列表/自动播放列表，无结果时红框提示；选项、历史与收藏自动持久化）与 **Playlist switcher** 列表切换器（未安装对应组件时自动启用内置回退视图），支持autoplaylist。
 
 ---
 
@@ -44,7 +44,7 @@
 | **Columns UI** | `foo_ui_columns` | **必需** | [GitHub Releases](https://github.com/reupen/columns_ui/releases) | 承载布局预设，并提供侧栏 `Playlist switcher` 面板 |
 | **JSplitter** | `foo_uie_jsplitter` | **必需** | [GitHub](https://github.com/dima-lur/jsplitter)（实测 v4.4.8） | 根容器与脚本引擎 |
 | **ESLyric** | `foo_uie_eslyric` | **推荐** | [GitHub Releases](https://github.com/ESLyric/release) | 提供 `lyrics` 标签页原生歌词显示；未装时显示提示页 |
-| **Quick Search Toolbar** | `foo_quicksearch` | **推荐** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_quicksearch) | 提供侧栏顶部实时搜索框；未装时回退为弹窗搜索按钮 |
+| **Quick Search Toolbar** | `foo_quicksearch` | **可选** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_quicksearch) | 侧栏搜索行已由主题自绘（内置同等菜单与搜索功能）；若已挂载该原生面板会被自动隐藏，无需安装 |
 | **Playback Statistics** | `foo_playcount` | **推荐** | [foobar2000 官方](https://www.foobar2000.org/components/view/foo_playcount) | 提供 `%rating%` 星级评分与 `%play_count%` 基础播放次数 |
 | **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **推荐** | [foobar2000 组件库](https://www.foobar2000.org/components/view/foo_enhanced_playcount) | 提供 `%recorded_play_count%`（需最新 beta 版）与 `%lastfm_play_count%`，聚合 Last.fm / ListenBrainz 在线与本地播放次数 |
 
@@ -79,7 +79,7 @@ include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
 
 ### 第 4 步：挂载子面板（可选但推荐）
 右键刚添加的 JSplitter 面板 → `Add Child`，依次添加以下子面板（脚本会自动按名称识别并自动排版，无需手动调整位置），点击`Apply`：
-- Toolbars→**Quick Search Toolbar**（侧栏搜索框）
+- Toolbars→**Quick Search Toolbar**（可选；侧栏搜索行已由主题自绘，已挂载的原生面板会自动隐藏）
 - Panels→**Playlist switcher**（侧栏播放列表）
 - Panels→**ESLyric**（歌词页）
 

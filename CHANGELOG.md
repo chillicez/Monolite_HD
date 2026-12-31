@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7] - 2026-12-31
+- **侧栏 Quick Search 整行重绘**：
+  - 以主题自绘搜索行替换原生 `foo_quicksearch` 工具栏（原生子面板始终隐藏，不再受其 20×16 固定位图限制）：高清扁平放大镜图标 `images/qs_search.png` / `qs_search_h.png`（由 `tools/build_control_icons.py` 4x 超采样生成 128×128，按 DPI 缩放绘制）、圆角白底输入框、占位文字 `Search…`。
+  - 悬停放大镜图标：图标切换为主题强调色 + 圆角高亮底 + 手型光标 + `Quick Search Options` 提示；悬停/点击框体：描边变为强调色，点击弹出预填上次查询的输入框（取消不报错）。
+  - 点击图标（或在框体上右键）弹出复刻原生工具栏的菜单：`Search...`、`Search in`（Media Library / Current Playlist / All Playlists / Extended）、`Tags`、`Match`（All Keywords / Any Keyword / Exact Phrase / Prefix）、`New Playlist`、`New AutoPlaylist`、`History`、`Favorites`、`Preferences...`。
+  - 新增 `scripts/quicksearch.js`：基于 `fb.GetQueryItems()` + `plman` 实现查询构造与执行，复用/新建结果播放列表、新建普通与自动播放列表，历史与收藏（上限 16 条、大小写无关去重），全部状态经 `window.SetProperty("MoonLite.QS.*")` 持久化；搜索 0 结果时搜索行红框红字提示。
+
 ## [1.6] - 2026-12-31
 - **Biography Parser 模块化动态加载**：
   - `main.js` 改为自动扫描并加载 `scripts/bio_parser/*.js`，无需逐一硬编码文件名。
