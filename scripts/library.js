@@ -370,8 +370,8 @@ const LibraryView = {
             const low = name.toLowerCase();
             if (!low) return true;
             if (low === "library" || low === "library viewer selection") return true;
-            if (low === "quick search" || low === "search results" || low === "filter results") return true;
-            if (/^search(\s*[:\[\(]|$)/i.test(name)) return true;
+            if (/^#quicksearch(\s*\[.*\])?$/i.test(name) || low === "quick search" || low === "search results" || low === "filter results") return true;
+            if (/^(search(\s*[:\[\(]|$)|quicksearch:\s*)/i.test(name)) return true;
             if (/^artist:\s*/i.test(name)) return true;
         } catch (e) {
             return true;

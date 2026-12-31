@@ -117,6 +117,7 @@ const BiographyView = {
         for (let i = 0; i < keys.length; i++) {
             const p = BioParsers[keys[i]];
             if (!p || !p.id || !p.label || typeof p.fetch !== "function" || known[p.id]) continue;
+            if (p.id === "musicbrainz" || p.id === "discogs" || p.isAggregator) continue;
             list.push(p);
             known[p.id] = true;
         }

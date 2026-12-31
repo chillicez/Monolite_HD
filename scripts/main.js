@@ -48,6 +48,7 @@ try {
 include(MOON_ROOT + "scripts\\biography.js");
 include(MOON_ROOT + "scripts\\library.js");
 include(MOON_ROOT + "scripts\\quicksearch.js");
+include(MOON_ROOT + "scripts\\playlists.js");
 
 // --- Shell State & Child Panel Controller ---
 const Shell = {
@@ -76,8 +77,10 @@ const Shell = {
     qsRect: { x: 0, y: 0, w: 0, h: 0 },
     qsIconRect: { x: 0, y: 0, w: 0, h: 0 },
     qsTextRect: { x: 0, y: 0, w: 0, h: 0 },
+    qsClearRect: { x: 0, y: 0, w: 0, h: 0 },
     qsHoverIcon: false,
     qsHoverBox: false,
+    qsHoverClear: false,
     fallbackPlHover: -1,
     fallbackPlScroll: 0,
 
@@ -120,6 +123,7 @@ const Shell = {
         TracklistView.init();
         BiographyView.init(MOON_ROOT);
         LibraryView.init();
+        PlaylistSwitcher.init();
         CoverView.updateTrack();
         this.lockAllChildPanels();
         // Warm up the Cover tab's pre-scaled layers in the background so the first
@@ -196,9 +200,13 @@ const Shell = {
         const qsW = Math.max(0, this.sideW - S(11));
         const qsH = S(24);
         const qsIconW = qsH;
+        const qsClearW = S(18);
         this.qsRect = { x: qsX, y: qsY, w: qsW, h: qsH };
         this.qsIconRect = { x: qsX, y: qsY, w: qsIconW, h: qsH };
-        this.qsTextRect = { x: qsX + qsIconW + S(1), y: qsY, w: Math.max(0, qsW - qsIconW - S(8)), h: qsH };
+        this.qsClearRect = { x: qsX + qsW - qsClearW - S(2), y: qsY, w: qsClearW, h: qsH };
+        this.qsTextRect = { x: qsX + qsIconW + S(1), y: qsY, w: Math.max(0, qsW - qsIconW - qsClearW - S(4)), h: qsH };
+        const plTop = contentY + S(31);
+        PlaylistSwitcher.setBounds(0, plTop, Math.max(0, this.sideW - S1(1)), Math.max(0, contentH - S(31)));
 
         // Responsive Top Bar layout (fits smoothly even below 1/4 of a 4K screen!)
         const rightToolsW = S(84);
@@ -385,20 +393,10 @@ const Shell = {
         const pPL = this.findChildPanel("playlists");
         const qsH = S(26); // Quick Search row reserve (matches TracklistView.rowH = S(26))
 
-        // The sidebar search row is painted by paintQuickSearchRow()/QuickSearch.
-        // Keep the native Quick Search Toolbar hidden even when it is mounted.
+        // The sidebar search row and playlist switcher are fully theme-drawn.
+        // Keep native Quick Search Toolbar and CUI Playlist Switcher hidden even when mounted.
         if (pQS) pQS.Show(false);
-
-        if (this.sidebarOpen && contentH > qsH) {
-            const lw = S1(1);
-            if (pPL) {
-                const topOffset = S(2) + qsH + S(1);
-                pPL.Move(0, contentY + topOffset, Math.max(0, this.sideW - lw), Math.max(0, contentH - topOffset), false);
-                pPL.Show(true);
-            }
-        } else {
-            if (pPL) pPL.Show(false);
-        }
+        if (pPL) pPL.Show(false);
 
         // 2. Lyrics Child Panel (ESLyric x64)
         const pLyrics = this.findChildPanel("lyrics");
@@ -436,8 +434,10 @@ const Shell = {
     toggleSidebar() {
         this.sidebarOpen = !this.sidebarOpen;
         window.SetProperty("MonoLite.SidebarOpen", this.sidebarOpen);
+        if (!this.sidebarOpen) QuickSearch.blur();
         this.qsHoverIcon = false;
         this.qsHoverBox = false;
+        this.qsHoverClear = false;
         this.layout();
         window.Repaint();
     },
@@ -451,34 +451,84 @@ const Shell = {
         const r = this.qsRect;
         if (r.w <= 0 || r.h <= 0) return;
         const qs = QuickSearch.load();
+        const editing = QuickSearch.editing;
+        const displayText = editing ? QuickSearch.editText : (qs.lastQuery || "");
         const rad = S(4);
-        const hov = this.qsHoverBox || this.qsHoverIcon;
-        const noRes = qs.lastCount === 0 && !!qs.lastQuery;
-        const borderCol = noRes ? RGB(198, 96, 84) : (hov ? COL.accent : COL.sideBorder);
+        const hov = this.qsHoverBox || this.qsHoverIcon || this.qsHoverClear;
+        const noRes = !editing && qs.lastCount === 0 && !!qs.lastQuery;
+        const borderCol = noRes ? RGB(198, 96, 84) : ((editing || hov) ? COL.accent : COL.sideBorder);
 
         gr.FillRoundRect(r.x, r.y, r.w, r.h, rad, rad, COL.white);
         gr.DrawRoundRect(r.x, r.y, r.w, r.h, rad, rad, S1(1), borderCol);
 
-        // Magnifier icon (HD flat glyph, DPI-scaled) with hover highlight
+        // Magnifier icon (HD flat glyph, DPI-scaled) with hover highlight (only when plugin installed)
         const ir = this.qsIconRect;
-        if (this.qsHoverIcon) {
+        const qsHasPlugin = QuickSearch.isPluginInstalled();
+        const showIconHov = qsHasPlugin && this.qsHoverIcon;
+        if (showIconHov) {
             const pad = S(3);
             gr.FillRoundRect(ir.x + pad, ir.y + pad, ir.w - pad * 2, ir.h - pad * 2, S(5), S(5), RGBA(147, 170, 50, 38));
         }
         const isz = S(16);
-        const icon = SkinImages.getResized(this.qsHoverIcon ? "qs_search_h.png" : "qs_search.png", isz, isz);
+        const icon = SkinImages.getResized(showIconHov ? "qs_search_h.png" : "qs_search.png", isz, isz);
         drawImg(gr, icon, ir.x + Math.round((ir.w - isz) / 2), ir.y + Math.round((ir.h - isz) / 2), isz, isz, 255);
 
-        // Last query / placeholder
+        // Inline editable text / placeholder
         const tr = this.qsTextRect;
         if (tr.w > 0) {
             const f = Fonts.get(11, 0);
             gr.SetTextRenderingHint(5);
-            if (qs.lastQuery) {
-                gr.GdiDrawText(qs.lastQuery, f, noRes ? RGB(190, 70, 60) : COL.rowText, tr.x, tr.y, tr.w, tr.h, DT_LV);
+            if (editing) {
+                const caretPx = QuickSearch.caretPos > 0
+                    ? gr.CalcTextWidth(displayText.slice(0, QuickSearch.caretPos), f)
+                    : 0;
+                const scrollX = Math.max(0, caretPx - (tr.w - S(4)));
+                const drawX = tr.x - scrollX;
+
+                // Selection highlight
+                if (QuickSearch._hasSelection()) {
+                    const [a, b] = QuickSearch._selBounds();
+                    const x1 = Math.max(tr.x, drawX + (a > 0 ? gr.CalcTextWidth(displayText.slice(0, a), f) : 0));
+                    const x2 = Math.min(tr.x + tr.w, drawX + gr.CalcTextWidth(displayText.slice(0, b), f));
+                    if (x2 > x1) {
+                        const padY = S(4);
+                        gr.FillSolidRect(x1, tr.y + padY, x2 - x1, tr.h - padY * 2, RGBA(147, 170, 50, 75));
+                    }
+                }
+
+                if (displayText) {
+                    // Clip text cleanly inside tr by trimming visible prefix if scrolled
+                    let visStart = 0;
+                    if (scrollX > 0) {
+                        while (visStart < displayText.length && gr.CalcTextWidth(displayText.slice(0, visStart), f) < scrollX) {
+                            visStart++;
+                        }
+                    }
+                    const visText = displayText.slice(visStart);
+                    const visOffset = visStart > 0 ? gr.CalcTextWidth(displayText.slice(0, visStart), f) - scrollX : -scrollX;
+                    gr.GdiDrawText(visText, f, COL.rowText, tr.x + Math.max(0, visOffset), tr.y, tr.w - Math.max(0, visOffset), tr.h, DT_LV);
+                } else {
+                    gr.GdiDrawText("Search\u2026", f, COL.grpSub, tr.x, tr.y, tr.w, tr.h, DT_LV);
+                }
+
+                // Blinking caret
+                if (QuickSearch.caretVisible) {
+                    const cx = Math.max(tr.x, Math.min(tr.x + tr.w - S1(1), drawX + caretPx));
+                    const padY = S(4);
+                    gr.FillSolidRect(cx, tr.y + padY, S1(1), tr.h - padY * 2, COL.rowText);
+                }
+            } else if (displayText) {
+                gr.GdiDrawText(displayText, f, noRes ? RGB(190, 70, 60) : COL.rowText, tr.x, tr.y, tr.w, tr.h, DT_LV);
             } else {
                 gr.GdiDrawText("Search\u2026", f, COL.grpSub, tr.x, tr.y, tr.w, tr.h, DT_LV);
             }
+        }
+
+        // Clear ("×") button when query text is non-empty
+        if (displayText && this.qsClearRect.w > 0) {
+            const cr = this.qsClearRect;
+            const fc = Fonts.get(11, 1);
+            gr.GdiDrawText("\u00D7", fc, this.qsHoverClear ? COL.accent : COL.grpSub, cr.x, cr.y, cr.w, cr.h, DT_CV);
         }
     },
 
@@ -563,45 +613,9 @@ const Shell = {
         gr.FillSolidRect(sb.x, sb.y, sb.w, lw, COL.white);
         gr.FillSolidRect(sb.x + sb.w - lw, sb.y, lw, sb.h, COL.sideBorder);
 
-        const hasPL = !!this.findChildPanel("playlists");
-
-        // Theme-drawn Quick Search row (replaces the native foo_quicksearch toolbar)
+        // Theme-drawn Quick Search row + Playlist Switcher
         this.paintQuickSearchRow(gr);
-
-        let listTop = sb.y + S(32);
-
-        if (!hasPL) {
-            // Built-in interactive Playlist Switcher fallback via plman
-            const rowH = S(26);
-            const count = plman.PlaylistCount;
-            const active = plman.ActivePlaylist;
-            const playing = fb.IsPlaying ? plman.PlayingPlaylist : -1;
-            const fNorm = Fonts.get(12, 0);
-            const fBold = Fonts.get(12, 1);
-
-            gr.SetTextRenderingHint(5);
-            for (let i = 0; i < count; i++) {
-                const ry = listTop + i * rowH - this.fallbackPlScroll;
-                if (ry + rowH < listTop || ry > sb.y + sb.h) continue;
-
-                const isAct = i === active;
-                const isHov = i === this.fallbackPlHover;
-                if (isAct) {
-                    fillGradV(gr, sb.x, ry, sb.w - 1, rowH, COL.selGradTop, COL.selGradBot);
-                } else if (isHov) {
-                    gr.FillSolidRect(sb.x, ry, sb.w - 1, rowH, COL.rowHover);
-                }
-
-                const name = plman.GetPlaylistName(i);
-                const cnt = plman.PlaylistItemCount(i);
-                const prefix = (i === playing) ? "\u25B6 " : "";
-                const tc = isAct ? COL.white : COL.rowText;
-                const cc = isAct ? COL.selSubText : COL.grpSub;
-
-                gr.GdiDrawText(prefix + name, isAct ? fBold : fNorm, tc, sb.x + S(10), ry, sb.w - S(52), rowH, DT_LV);
-                gr.GdiDrawText("" + cnt, fNorm, cc, sb.x + sb.w - S(44), ry, S(34), rowH, DT_RV);
-            }
-        }
+        PlaylistSwitcher.paint(gr);
     },
 
     paintTopBar(gr) {
@@ -728,6 +742,13 @@ const Shell = {
         if (typeof mask === "number" && (mask & MK_LBUTTON) === 0) {
             if (BiographyView.dragScroll) BiographyView.dragScroll = false;
             if (TracklistView.dragScroll) TracklistView.dragScroll = false;
+            if (PlaylistSwitcher._scrollDrag || PlaylistSwitcher._pressIdx >= 0) {
+                PlaylistSwitcher._scrollDrag = false;
+                PlaylistSwitcher._pressIdx = -1;
+                PlaylistSwitcher._dragging = false;
+                PlaylistSwitcher._dragInsertIdx = -1;
+                PlaylistSwitcher.repaint();
+            }
             if (this.dragSeek) {
                 this.dragSeek = false;
                 this._setTip("");
@@ -741,6 +762,10 @@ const Shell = {
         }
         if (BiographyView.dragScroll) {
             BiographyView.onMouseMove(x, y, mask);
+            return;
+        }
+        if (PlaylistSwitcher._scrollDrag || PlaylistSwitcher._pressIdx >= 0) {
+            PlaylistSwitcher.onMouseMove(x, y);
             return;
         }
         // Active slider dragging
@@ -760,10 +785,20 @@ const Shell = {
             return;
         }
 
-        // Sidebar Quick Search row hover (icon highlight + hand cursor)
+        // Sidebar Quick Search row hover (icon highlight + I-beam over text box)
         if (this.sidebarOpen && this._inRect(x, y, this.qsRect)) {
-            const overIcon = this._inRect(x, y, this.qsIconRect);
-            if (!this.qsHoverBox || this.qsHoverIcon !== overIcon) {
+            const qs = QuickSearch.load();
+            const hasPlugin = QuickSearch.isPluginInstalled();
+            const hasText = !!(QuickSearch.editing ? QuickSearch.editText : qs.lastQuery);
+            const overIconRaw = this._inRect(x, y, this.qsIconRect);
+            const overIcon = hasPlugin && overIconRaw;
+            const overClear = hasText && this._inRect(x, y, this.qsClearRect);
+            if (overIconRaw && !hasPlugin) {
+                window.SetCursor(IDC_ARROW);
+            } else {
+                window.SetCursor((overIcon || overClear) ? IDC_HAND : 32513); // 32513 = IDC_IBEAM
+            }
+            if (!this.qsHoverBox || this.qsHoverIcon !== overIcon || this.qsHoverClear !== overClear) {
                 if (this.hoverId) {
                     this.hoverId = null;
                     window.RepaintRect(0, 0, this.ww, this.topH);
@@ -771,20 +806,22 @@ const Shell = {
                 }
                 this.qsHoverBox = true;
                 this.qsHoverIcon = overIcon;
-                window.SetCursor(IDC_HAND);
-                const qs = QuickSearch.load();
-                this._setTip(overIcon
-                    ? "Quick Search Options"
-                    : (qs.lastQuery
-                        ? (qs.lastCount === 0 ? "No results for \"" + qs.lastQuery + "\" \u2014 click to edit" : "Quick Search \u2014 click to edit")
-                        : "Quick Search \u2014 click to type"));
+                this.qsHoverClear = overClear;
+                this._setTip(overIconRaw
+                    ? (hasPlugin ? "Quick Search Options" : "")
+                    : (overClear
+                        ? "Clear Search"
+                        : (qs.lastQuery && !QuickSearch.editing
+                            ? (qs.lastCount === 0 ? "No results for \"" + qs.lastQuery + "\"" : "Quick Search — click to type, Enter to search")
+                            : "Quick Search — click to type, Enter to search")));
                 this.repaintQuickSearch();
             }
             return;
         }
-        if (this.qsHoverBox || this.qsHoverIcon) {
+        if (this.qsHoverBox || this.qsHoverIcon || this.qsHoverClear) {
             this.qsHoverBox = false;
             this.qsHoverIcon = false;
+            this.qsHoverClear = false;
             this._setTip("");
             this.repaintQuickSearch();
         }
@@ -818,20 +855,18 @@ const Shell = {
             return;
         }
 
-        window.SetCursor(IDC_ARROW);
-
-        // Fallback Sidebar hover
-        if (this.sidebarOpen && this._inRect(x, y, this.sidebarRect) && !this.findChildPanel("playlists")) {
-            this._setTip("");
-            const listTop = this.sidebarRect.y + S(32);
-            const idx = y >= listTop ? Math.floor((y - listTop + this.fallbackPlScroll) / S(26)) : -1;
-            const validIdx = (idx >= 0 && idx < plman.PlaylistCount) ? idx : -1;
-            if (validIdx !== this.fallbackPlHover) {
-                this.fallbackPlHover = validIdx;
-                window.RepaintRect(this.sidebarRect.x, this.sidebarRect.y, this.sidebarRect.w, this.sidebarRect.h);
-            }
+        if (PlaylistSwitcher._scrollDrag || PlaylistSwitcher._dragging) {
+            PlaylistSwitcher.onMouseMove(x, y);
             return;
         }
+        window.SetCursor(IDC_ARROW);
+
+        // Theme-drawn Sidebar Playlist Switcher hover
+        if (this.sidebarOpen && this._inRect(x, y, PlaylistSwitcher)) {
+            PlaylistSwitcher.onMouseMove(x, y);
+            return;
+        }
+        PlaylistSwitcher.onMouseLeave();
 
         // Delegate to active JS content view
         if (this._inRect(x, y, this.viewport)) {
@@ -854,9 +889,12 @@ const Shell = {
             this.downId = btn.id;
             return;
         }
-        // Sidebar Quick Search row: icon opens the options menu, box opens the query input
+        // Sidebar Quick Search row: icon opens the options menu (if plugin installed), clear resets, box starts inline typing
         if (this.sidebarOpen && this._inRect(x, y, this.qsRect)) {
+            const qs = QuickSearch.load();
+            const hasText = !!(QuickSearch.editing ? QuickSearch.editText : qs.lastQuery);
             if (this._inRect(x, y, this.qsIconRect)) {
+                if (!QuickSearch.isPluginInstalled()) return;
                 this.qsHoverBox = true;
                 this.qsHoverIcon = true;
                 this.repaintQuickSearch();
@@ -864,10 +902,15 @@ const Shell = {
                 this.qsHoverBox = false;
                 this.qsHoverIcon = false;
                 this.repaintQuickSearch();
+            } else if (hasText && this._inRect(x, y, this.qsClearRect)) {
+                QuickSearch.clearQuery();
             } else {
-                QuickSearch.prompt();
+                QuickSearch.focus(!QuickSearch.editing);
             }
             return;
+        }
+        if (QuickSearch.editing) {
+            QuickSearch.blur();
         }
         // If the native title bar could not be restored, allow dragging the window by the empty top bar
         if (y >= 0 && y < this.topH && WindowGuard.beginMove()) {
@@ -891,18 +934,10 @@ const Shell = {
             return;
         }
 
-        // Fallback sidebar click
-        if (this.sidebarOpen && this._inRect(x, y, this.sidebarRect)) {
-            if (!this.findChildPanel("playlists")) {
-                const listTop = this.sidebarRect.y + S(32);
-                const idx = Math.floor((y - listTop + this.fallbackPlScroll) / S(26));
-                if (idx >= 0 && idx < plman.PlaylistCount) {
-                    plman.ActivePlaylist = idx;
-                    if (this.activeTab !== "tracklist") this.switchTab("tracklist");
-                    window.Repaint();
-                }
-                return;
-            }
+        // Sidebar Playlist Switcher click
+        if (this.sidebarOpen && this._inRect(x, y, PlaylistSwitcher)) {
+            PlaylistSwitcher.onMouseLDown(x, y);
+            return;
         }
 
         // Content Views
@@ -914,6 +949,10 @@ const Shell = {
     },
 
     onMouseLUp(x, y, mask) {
+        if (PlaylistSwitcher._scrollDrag || PlaylistSwitcher._pressIdx >= 0) {
+            PlaylistSwitcher.onMouseLUp(x, y);
+            return;
+        }
         if (BiographyView.dragScroll) {
             BiographyView.onMouseLUp(x, y, mask);
             return;
@@ -951,6 +990,14 @@ const Shell = {
     },
 
     onMouseLDblClk(x, y, mask) {
+        if (this.sidebarOpen && this._inRect(x, y, this.qsTextRect)) {
+            QuickSearch.focus(true);
+            return;
+        }
+        if (this.sidebarOpen && this._inRect(x, y, PlaylistSwitcher)) {
+            PlaylistSwitcher.onMouseLDblClk(x, y);
+            return;
+        }
         if (this._inRect(x, y, this.viewport)) {
             if (this.activeTab === "tracklist") TracklistView.onMouseLDblClk(x, y, mask);
             else if (this.activeTab === "library" && !this.findChildPanel("library")) LibraryView.onMouseLDblClk(x, y, mask);
@@ -959,11 +1006,15 @@ const Shell = {
 
     onMouseRUp(x, y, mask) {
         if (this.sidebarOpen && this._inRect(x, y, this.qsRect)) {
+            if (!QuickSearch.isPluginInstalled()) return true;
             QuickSearch.showMenu(x, y);
             this.qsHoverBox = false;
             this.qsHoverIcon = false;
             this.repaintQuickSearch();
             return true;
+        }
+        if (this.sidebarOpen && this._inRect(x, y, PlaylistSwitcher)) {
+            return PlaylistSwitcher.onMouseRUp(x, y);
         }
         if (y <= this.topH || y >= this.wh - this.botH) {
             this.showThemeSettingsMenu(x, y);
@@ -992,10 +1043,8 @@ const Shell = {
             }
             return;
         }
-        if (this.sidebarOpen && this._inRect(x, y, this.sidebarRect) && !this.findChildPanel("playlists")) {
-            const maxScroll = Math.max(0, plman.PlaylistCount * S(26) - (this.sidebarRect.h - S(34)));
-            this.fallbackPlScroll = Math.max(0, Math.min(maxScroll, this.fallbackPlScroll - step * S(52)));
-            window.RepaintRect(this.sidebarRect.x, this.sidebarRect.y, this.sidebarRect.w, this.sidebarRect.h);
+        if (this.sidebarOpen && this._inRect(x, y, PlaylistSwitcher)) {
+            PlaylistSwitcher.onMouseWheel(step);
             return;
         }
         if (this.activeTab === "tracklist") TracklistView.onMouseWheel(step);
@@ -1166,12 +1215,14 @@ function on_mouse_leave() {
         Shell.fallbackPlHover = -1;
         needRepaint = true;
     }
-    if (Shell.qsHoverBox || Shell.qsHoverIcon) {
+    if (Shell.qsHoverBox || Shell.qsHoverIcon || Shell.qsHoverClear) {
         Shell.qsHoverBox = false;
         Shell.qsHoverIcon = false;
+        Shell.qsHoverClear = false;
         needRepaint = true;
     }
     if (needRepaint) window.Repaint();
+    PlaylistSwitcher.onMouseLeave();
     TracklistView.onMouseLeave();
     BiographyView.onMouseLeave();
 }
@@ -1196,7 +1247,18 @@ function on_mouse_wheel(step) {
     Shell.onMouseWheel(step, g_lastMouseX, g_lastMouseY);
 }
 
+function on_char(code) {
+    QuickSearch.onChar(code);
+}
+
+function on_focus(is_focused) {
+    if (!is_focused) QuickSearch.blur();
+}
+
 function on_key_down(vkey) {
+    if (QuickSearch.editing && QuickSearch.onKeyDown(vkey)) {
+        return;
+    }
     if (Shell.activeTab === "tracklist") {
         TracklistView.onKeyDown(vkey);
     } else if (Shell.activeTab === "bio" && !Shell.findChildPanel("bio")) {
@@ -1278,6 +1340,7 @@ function on_item_focus_change(playlistIndex, from, to) {
 }
 
 function on_playlist_switch() {
+    PlaylistSwitcher.ensureVisible(plman.ActivePlaylist);
     TracklistView.rebuild(true);
     CoverView.updateTrack(null);
     window.Repaint();
@@ -1363,19 +1426,36 @@ function on_drag_enter(action, x, y, mask) {
 
 function on_drag_over(action, x, y, mask) {
     action.Effect = 1;
+    if (Shell.sidebarOpen && Shell._inRect(x, y, PlaylistSwitcher)) {
+        PlaylistSwitcher.onDragOver(x, y);
+    } else {
+        PlaylistSwitcher.onDragLeave();
+    }
+}
+
+function on_drag_leave() {
+    PlaylistSwitcher.onDragLeave();
 }
 
 function on_drag_drop(action, x, y, mask) {
+    let targetPl = -1;
+    if (Shell.sidebarOpen && Shell._inRect(x, y, PlaylistSwitcher)) {
+        targetPl = PlaylistSwitcher.onDragOver(x, y);
+    }
+    PlaylistSwitcher.onDragLeave();
     if (plman.PlaylistCount === 0) {
         plman.CreatePlaylist(0, "Default");
     }
-    action.Playlist = plman.ActivePlaylist >= 0 ? plman.ActivePlaylist : 0;
+    action.Playlist = (targetPl >= 0 && targetPl < plman.PlaylistCount)
+        ? targetPl
+        : (plman.ActivePlaylist >= 0 ? plman.ActivePlaylist : 0);
     action.Base = plman.PlaylistItemCount(action.Playlist);
     action.ToSelect = true;
     action.Effect = 1;
 }
 
 function on_script_unload() {
+    QuickSearch._stopCaretBlink();
     if (Shell._metadbTimer !== null) {
         clearTimeout(Shell._metadbTimer);
         Shell._metadbTimer = null;

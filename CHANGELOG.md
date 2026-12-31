@@ -1,11 +1,18 @@
 # Changelog
 
 ## [1.7] - 2026-12-31
-- **侧栏 Quick Search 整行重绘**：
-  - 以主题自绘搜索行替换原生 `foo_quicksearch` 工具栏（原生子面板始终隐藏，不再受其 20×16 固定位图限制）：高清扁平放大镜图标 `images/qs_search.png` / `qs_search_h.png`（由 `tools/build_control_icons.py` 4x 超采样生成 128×128，按 DPI 缩放绘制）、圆角白底输入框、占位文字 `Search…`。
-  - 悬停放大镜图标：图标切换为主题强调色 + 圆角高亮底 + 手型光标 + `Quick Search Options` 提示；悬停/点击框体：描边变为强调色，点击弹出预填上次查询的输入框（取消不报错）。
-  - 点击图标（或在框体上右键）弹出复刻原生工具栏的菜单：`Search...`、`Search in`（Media Library / Current Playlist / All Playlists / Extended）、`Tags`、`Match`（All Keywords / Any Keyword / Exact Phrase / Prefix）、`New Playlist`、`New AutoPlaylist`、`History`、`Favorites`、`Preferences...`。
-  - 新增 `scripts/quicksearch.js`：基于 `fb.GetQueryItems()` + `plman` 实现查询构造与执行，复用/新建结果播放列表、新建普通与自动播放列表，历史与收藏（上限 16 条、大小写无关去重），全部状态经 `window.SetProperty("MoonLite.QS.*")` 持久化；搜索 0 结果时搜索行红框红字提示。
+- **侧栏 Quick Search 整行重绘与框内直输**：
+  - 以主题自绘搜索行替换原生 `foo_quicksearch` 工具栏（原生子面板始终隐藏）：高清扁平放大镜图标 `images/qs_search.png` / `qs_search_h.png`（4x 超采样生成、按 DPI 缩放）、圆角白底输入框、占位文字 `Search…` 与右侧 `×` 清空按钮。
+  - **框内直接输入**：取消弹窗 `InputBox`，点击搜索框直接原位编辑（支持中英文输入法、`Enter` 搜索、`Esc` 取消、闪烁光标、选区高亮、水平滚动、`Ctrl+A/C/X/V` 与方向键）。
+  - 复刻原生工具栏菜单（`Search in` / `Tags` / `Match` / `New Playlist` / `New AutoPlaylist` / `History` / `Favorites` / `Preferences...`），全部状态持久化；未安装 `foo_quicksearch` 插件时自动降级为直接检索媒体库且放大镜图标无点击反馈。
+  - 统一播放列表命名与复用规则：默认原地清空并重命名为 `#QuickSearch [keyword]`；勾选 `New Playlist` 新建 `QuickSearch: keyword`；勾选 `New AutoPlaylist` 新建 `Auto: keyword`。
+- **侧栏 Playlist Switcher 主题自绘接管**：
+  - 新增 `scripts/playlists.js` 替换原生 CUI `Playlist switcher`，全面跟随 `4K UI Scaling` 缩放，行距、悬停高亮与 `TracklistView` 完全统一。
+  - 正在播放列表采用与 `TracklistView` 一致的深灰炭色渐变底 + 白色高亮字体 + 橄榄绿 `▶` 符号（选中时亦保持不变）；Autoplaylist 采用浅灰气泡 + 主题深色 `A` 标识。
+  - 支持单击切列表、双击起播、拖拽排序、外部拖放曲目到指定列表、主题细滚动条及完整右键管理菜单。
+- **Biography & Library 细节修正**：
+  - 从 Biography 右键 `Biography Source` 菜单中移除仅用于聚合信息的 `MusicBrainz`。
+  - Library `Send to Playlist ▸` 同步排除 `#QuickSearch [...]` 与 `QuickSearch: ...`，Autoplaylist 严格按 `IsAutoPlaylist` 属性判断。
 
 ## [1.6] - 2026-12-31
 - **Biography Parser 模块化动态加载**：

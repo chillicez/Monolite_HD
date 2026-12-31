@@ -39,9 +39,20 @@ const QuickSearch = {
         title: ["%title%"],
         albumartist: ["%album artist%"]
     },
-    RESULTS_PLAYLIST: "Quick Search",
+    RESULTS_PLAYLIST: "#QuickSearch",
+    _REUSE_PLAYLIST_RE: /^#quicksearch(\s*\[.*\])?$/i,
     MAX_HISTORY: 16,
     MAX_FAVORITES: 16,
+    _pluginInstalled: null,
+
+    // Inline editor state (direct typing inside the sidebar search box)
+    editing: false,
+    editText: "",
+    caretPos: 0,
+    selStart: 0,
+    selEnd: 0,
+    caretVisible: true,
+    _caretTimer: null,
 
     // Menu command IDs (radio groups must stay contiguous)
     ID_SEARCH: 1,
@@ -58,6 +69,42 @@ const QuickSearch = {
     ID_PREFS: 500,
 
     state: null,
+
+    // --- Plugin detection --------------------------------------------------
+    isPluginInstalled() {
+        if (this._pluginInstalled !== null) return this._pluginInstalled;
+        let found = false;
+        try {
+            if (typeof Shell !== "undefined" && Shell.findChildPanel && Shell.findChildPanel("quicksearch")) {
+                found = true;
+            }
+            if (!found && typeof utils !== "undefined" && typeof utils.IsFile === "function") {
+                const bases = [];
+                if (typeof fb !== "undefined") {
+                    if (fb.ProfilePath) bases.push(fb.ProfilePath);
+                    if (fb.FoobarPath) bases.push(fb.FoobarPath);
+                    if (fb.ComponentPath) bases.push(fb.ComponentPath);
+                }
+                const rels = [
+                    "user-components-x64\\foo_quicksearch\\foo_quicksearch.dll",
+                    "user-components\\foo_quicksearch\\foo_quicksearch.dll",
+                    "components\\foo_quicksearch.dll",
+                    "foo_quicksearch.dll"
+                ];
+                for (let b = 0; b < bases.length && !found; b++) {
+                    const base = bases[b].endsWith("\\") ? bases[b] : bases[b] + "\\";
+                    for (let r = 0; r < rels.length; r++) {
+                        if (utils.IsFile(base + rels[r])) {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (e) {}
+        this._pluginInstalled = found;
+        return found;
+    },
 
     // --- State -------------------------------------------------------------
     _parseList(raw) {
@@ -182,9 +229,10 @@ const QuickSearch = {
         if (scope === "all") {
             const seen = new Set();
             const list = new FbMetadbHandleList();
-            const skipName = this.RESULTS_PLAYLIST;
             for (let i = 0; i < plman.PlaylistCount; i++) {
-                if (plman.GetPlaylistName(i) === skipName) continue;
+                const pName = String(plman.GetPlaylistName(i) || "").trim();
+                const pLow = pName.toLowerCase();
+                if (this._REUSE_PLAYLIST_RE.test(pName) || pLow === "quick search") continue;
                 let items = null;
                 try {
                     items = plman.GetPlaylistItems(i);
@@ -218,34 +266,44 @@ const QuickSearch = {
         return t.length > lim ? t.slice(0, lim - 1) + "\u2026" : t;
     },
 
-    _resultPlaylistName(text) {
-        return "Quick Search - " + this._shortName(text, 40);
+    _reusePlaylistName(text) {
+        return this.RESULTS_PLAYLIST + " [" + this._shortName(text, 40) + "]";
     },
 
-    _ensureResultsPlaylist() {
-        let idx = -1;
+    _newPlaylistName(text) {
+        return "QuickSearch: " + this._shortName(text, 40);
+    },
+
+    _autoPlaylistName(text) {
+        return "Auto: " + this._shortName(text, 40);
+    },
+
+    _isAutoOrLocked(idx) {
+        try {
+            if (typeof plman.IsAutoPlaylist === "function" && plman.IsAutoPlaylist(idx)) return true;
+            if (typeof plman.IsPlaylistLocked === "function" && plman.IsPlaylistLocked(idx)) return true;
+        } catch (e) {}
+        return false;
+    },
+
+    _ensureResultsPlaylist(queryText) {
+        const targetName = this._reusePlaylistName(queryText);
+        let fallbackIdx = -1;
         for (let i = 0; i < plman.PlaylistCount; i++) {
-            if (plman.GetPlaylistName(i) === this.RESULTS_PLAYLIST) {
-                idx = i;
-                break;
+            const name = String(plman.GetPlaylistName(i) || "").trim();
+            if (this._REUSE_PLAYLIST_RE.test(name) && !this._isAutoOrLocked(i)) {
+                try { plman.RenamePlaylist(i, targetName); } catch (e) {}
+                return i;
+            }
+            if (fallbackIdx < 0 && name.toLowerCase() === "quick search" && !this._isAutoOrLocked(i)) {
+                fallbackIdx = i;
             }
         }
-        if (idx < 0) return plman.CreatePlaylist(plman.PlaylistCount, this.RESULTS_PLAYLIST);
-        // A previous "New AutoPlaylist" run may have claimed the name; never
-        // try to clear an autoplaylist, create a plain one next to it instead.
-        let isAuto = false;
-        try { isAuto = plman.IsAutoPlaylist(idx); } catch (e) {}
-        if (isAuto) {
-            let alt = this.RESULTS_PLAYLIST + " Results";
-            for (let i = 0; i < plman.PlaylistCount; i++) {
-                if (plman.GetPlaylistName(i) === alt) {
-                    if (!plman.IsAutoPlaylist(i)) return i;
-                    alt = this.RESULTS_PLAYLIST + " Results " + (i + 1);
-                }
-            }
-            return plman.CreatePlaylist(plman.PlaylistCount, alt);
+        if (fallbackIdx >= 0) {
+            try { plman.RenamePlaylist(fallbackIdx, targetName); } catch (e) {}
+            return fallbackIdx;
         }
-        return idx;
+        return plman.CreatePlaylist(plman.PlaylistCount, targetName);
     },
 
     _pushHistory(text) {
@@ -285,12 +343,31 @@ const QuickSearch = {
         let queryText = String(text || "").trim();
         if (!queryText) return;
         const st = this.load();
-        const query = this.buildQuery(queryText);
+        const hasPlugin = this.isPluginInstalled();
+        const effScope = hasPlugin ? st.scope : "db";
+
+        let query = "";
+        if (hasPlugin) {
+            query = this.buildQuery(queryText);
+        } else {
+            // Direct Media Library search when foo_quicksearch is not installed
+            const savedScope = st.scope;
+            const savedTag = st.tag;
+            const savedMatch = st.match;
+            st.scope = "db";
+            st.tag = "all";
+            st.match = "all";
+            query = this.buildQuery(queryText);
+            st.scope = savedScope;
+            st.tag = savedTag;
+            st.match = savedMatch;
+        }
         if (!query) return;
 
         let items = null;
         try {
-            items = this.queryItems(query);
+            const source = this._collectSourceItems(effScope);
+            items = fb.GetQueryItems(source, query);
         } catch (e) {
             this._reportError("Invalid query:\n" + query + "\n\n" + (e && e.message ? e.message : e));
             return;
@@ -299,13 +376,16 @@ const QuickSearch = {
 
         let target = -1;
         try {
-            if (st.newAutoPlaylist && st.scope === "db") {
-                target = plman.CreateAutoPlaylist(plman.PlaylistCount, this._resultPlaylistName(queryText), query, "", 0);
-            } else if (st.newPlaylist || st.newAutoPlaylist) {
-                target = plman.CreatePlaylist(plman.PlaylistCount, this._resultPlaylistName(queryText));
+            if (hasPlugin && st.newAutoPlaylist && effScope === "db") {
+                target = plman.CreateAutoPlaylist(plman.PlaylistCount, this._autoPlaylistName(queryText), query, "", 0);
+            } else if (hasPlugin && st.newAutoPlaylist) {
+                target = plman.CreatePlaylist(plman.PlaylistCount, this._autoPlaylistName(queryText));
+                if (count > 0) plman.InsertPlaylistItems(target, 0, items, false);
+            } else if (hasPlugin && st.newPlaylist) {
+                target = plman.CreatePlaylist(plman.PlaylistCount, this._newPlaylistName(queryText));
                 if (count > 0) plman.InsertPlaylistItems(target, 0, items, false);
             } else {
-                target = this._ensureResultsPlaylist();
+                target = this._ensureResultsPlaylist(queryText);
                 plman.ClearPlaylist(target);
                 if (count > 0) plman.InsertPlaylistItems(target, 0, items, false);
             }
@@ -327,22 +407,234 @@ const QuickSearch = {
         this._refreshRow();
     },
 
-    prompt() {
-        const st = this.load();
-        let q = "";
-        try {
-            q = utils.InputBox(
-                window.ID,
-                "Search query:",
-                "Quick Search",
-                st.lastQuery || "",
-                true,
-                "Tip: click the magnifier icon for search scope, tags, match mode, new playlist/autoplaylist, history and favorites."
-            );
-        } catch (e) {
-            return; // cancelled
+    // --- Inline input editing ----------------------------------------------
+    _startCaretBlink() {
+        this._stopCaretBlink();
+        this.caretVisible = true;
+        this._caretTimer = setInterval(() => {
+            if (!this.editing) {
+                this._stopCaretBlink();
+                return;
+            }
+            this.caretVisible = !this.caretVisible;
+            this._refreshRow();
+        }, 530);
+    },
+
+    _stopCaretBlink() {
+        if (this._caretTimer !== null) {
+            clearInterval(this._caretTimer);
+            this._caretTimer = null;
         }
-        if (q && q.trim()) this.run(q.trim());
+    },
+
+    _resetCaretBlink() {
+        this.caretVisible = true;
+        if (this.editing) this._startCaretBlink();
+    },
+
+    focus(selectAll = true) {
+        const st = this.load();
+        if (!this.editing) {
+            this.editing = true;
+            this.editText = st.lastQuery || "";
+        }
+        if (selectAll) {
+            this.selStart = 0;
+            this.selEnd = this.editText.length;
+            this.caretPos = this.editText.length;
+        } else {
+            this.caretPos = this.editText.length;
+            this.selStart = this.caretPos;
+            this.selEnd = this.caretPos;
+        }
+        this._startCaretBlink();
+        this._refreshRow();
+    },
+
+    blur() {
+        if (!this.editing) return;
+        this.editing = false;
+        this._stopCaretBlink();
+        this.selStart = 0;
+        this.selEnd = 0;
+        this._refreshRow();
+    },
+
+    clearQuery() {
+        const st = this.load();
+        this.editText = "";
+        this.caretPos = 0;
+        this.selStart = 0;
+        this.selEnd = 0;
+        st.lastQuery = "";
+        st.lastCount = -1;
+        this.save();
+        if (this.editing) this._resetCaretBlink();
+        this._refreshRow();
+    },
+
+    _hasSelection() {
+        return this.selStart !== this.selEnd;
+    },
+
+    _selBounds() {
+        return this.selStart <= this.selEnd
+            ? [this.selStart, this.selEnd]
+            : [this.selEnd, this.selStart];
+    },
+
+    _replaceSelection(insertStr) {
+        const [a, b] = this._selBounds();
+        this.editText = this.editText.slice(0, a) + insertStr + this.editText.slice(b);
+        this.caretPos = a + insertStr.length;
+        this.selStart = this.caretPos;
+        this.selEnd = this.caretPos;
+    },
+
+    onChar(code) {
+        if (!this.editing) return false;
+        if (code < 32 || code === 127) return true;
+        if (utils.IsKeyPressed(VK_CONTROL)) return true;
+        const ch = String.fromCharCode(code);
+        this._replaceSelection(ch);
+        this._resetCaretBlink();
+        this._refreshRow();
+        return true;
+    },
+
+    onKeyDown(vkey) {
+        if (!this.editing) return false;
+        const ctrl = utils.IsKeyPressed(VK_CONTROL);
+        const shift = utils.IsKeyPressed(VK_SHIFT);
+
+        if (vkey === VK_RETURN) {
+            const q = this.editText.trim();
+            this.blur();
+            if (q) {
+                this.run(q);
+            } else {
+                this.clearQuery();
+            }
+            return true;
+        }
+        if (vkey === VK_ESCAPE) {
+            this.blur();
+            return true;
+        }
+        if (ctrl && vkey === 0x41) { // Ctrl+A
+            this.selStart = 0;
+            this.selEnd = this.editText.length;
+            this.caretPos = this.editText.length;
+            this._resetCaretBlink();
+            this._refreshRow();
+            return true;
+        }
+        if (ctrl && (vkey === 0x43 || vkey === 0x58)) { // Ctrl+C / Ctrl+X
+            const [a, b] = this._selBounds();
+            const txt = a !== b ? this.editText.slice(a, b) : this.editText;
+            try {
+                if (txt && typeof utils.SetClipboardText === "function") utils.SetClipboardText(txt);
+            } catch (e) {}
+            if (vkey === 0x58 && a !== b) {
+                this._replaceSelection("");
+                this._resetCaretBlink();
+                this._refreshRow();
+            }
+            return true;
+        }
+        if (ctrl && vkey === 0x56) { // Ctrl+V
+            let clip = "";
+            try {
+                if (typeof utils.GetClipboardText === "function") {
+                    clip = String(utils.GetClipboardText(window.ID) || "").replace(/[\r\n\t]+/g, " ");
+                }
+            } catch (e) {}
+            if (clip) {
+                this._replaceSelection(clip);
+                this._resetCaretBlink();
+                this._refreshRow();
+            }
+            return true;
+        }
+        if (vkey === 0x08) { // Backspace
+            if (this._hasSelection()) {
+                this._replaceSelection("");
+            } else if (this.caretPos > 0) {
+                this.editText = this.editText.slice(0, this.caretPos - 1) + this.editText.slice(this.caretPos);
+                this.caretPos--;
+                this.selStart = this.caretPos;
+                this.selEnd = this.caretPos;
+            }
+            this._resetCaretBlink();
+            this._refreshRow();
+            return true;
+        }
+        if (vkey === VK_DELETE) {
+            if (this._hasSelection()) {
+                this._replaceSelection("");
+            } else if (this.caretPos < this.editText.length) {
+                this.editText = this.editText.slice(0, this.caretPos) + this.editText.slice(this.caretPos + 1);
+                this.selStart = this.caretPos;
+                this.selEnd = this.caretPos;
+            }
+            this._resetCaretBlink();
+            this._refreshRow();
+            return true;
+        }
+        if (vkey === 0x25) { // Left
+            if (!shift && this._hasSelection()) {
+                const [a] = this._selBounds();
+                this.caretPos = a;
+                this.selStart = a;
+                this.selEnd = a;
+            } else {
+                const next = Math.max(0, this.caretPos - 1);
+                this.caretPos = next;
+                if (shift) this.selEnd = next;
+                else { this.selStart = next; this.selEnd = next; }
+            }
+            this._resetCaretBlink();
+            this._refreshRow();
+            return true;
+        }
+        if (vkey === 0x27) { // Right
+            if (!shift && this._hasSelection()) {
+                const [, b] = this._selBounds();
+                this.caretPos = b;
+                this.selStart = b;
+                this.selEnd = b;
+            } else {
+                const next = Math.min(this.editText.length, this.caretPos + 1);
+                this.caretPos = next;
+                if (shift) this.selEnd = next;
+                else { this.selStart = next; this.selEnd = next; }
+            }
+            this._resetCaretBlink();
+            this._refreshRow();
+            return true;
+        }
+        if (vkey === VK_HOME) {
+            this.caretPos = 0;
+            if (shift) this.selEnd = 0;
+            else { this.selStart = 0; this.selEnd = 0; }
+            this._resetCaretBlink();
+            this._refreshRow();
+            return true;
+        }
+        if (vkey === VK_END) {
+            this.caretPos = this.editText.length;
+            if (shift) this.selEnd = this.editText.length;
+            else { this.selStart = this.editText.length; this.selEnd = this.editText.length; }
+            this._resetCaretBlink();
+            this._refreshRow();
+            return true;
+        }
+        return true;
+    },
+
+    prompt() {
+        this.focus(true);
     },
 
     // --- Popup menu (replaces the native Quicksearch toolbar menu) ---------
@@ -361,6 +653,7 @@ const QuickSearch = {
     },
 
     showMenu(x, y) {
+        if (!this.isPluginInstalled()) return;
         const st = this.load();
         const menu = window.CreatePopupMenu();
 
