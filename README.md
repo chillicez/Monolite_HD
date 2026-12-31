@@ -1,5 +1,11 @@
 # MonoLite HD (4K / foobar2000 2.x x64)
 
+[中文说明](#中文说明) | [English](#english-documentation)
+
+---
+
+<a id="中文说明"></a>
+
 基于经典 **MonoLite**（原作者 Fanco86 / Sparanoid）重制的高清 4K 64 位现代版主题，专为 **foobar2000 v2.x (`x64`) + Columns UI + JSplitter (`x64`)** 构建。
 
 ---
@@ -109,4 +115,70 @@ include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
 
 - **MonoLite Plus**：本主题的整体视觉风格与基本架构均源自 MonoLite Plus，感谢原作者的经典设计。主页：[https://sparanoid.com/work/monolite-plus/](https://sparanoid.com/work/monolite-plus/)
 - **Georgia-ReBORN**：本主题在 Tracklist 配置思路与 foobar2000 2.x 现代插件调用方式上参考了 Georgia-ReBORN。GitHub 主页：[https://github.com/TT-ReBORN/Georgia-ReBORN](https://github.com/TT-ReBORN/Georgia-ReBORN)
+
+---
+
+<a id="english-documentation"></a>
+
+## English Documentation
+
+A modern 4K x64 remake of the classic **MonoLite** skin (originally by Fanco86 / Sparanoid), built specifically for **foobar2000 v2.x (`x64`) + Columns UI + JSplitter (`x64`)**.
+
+### Features
+
+- **4K High-DPI Adaptation**: Complete 4x super-resolved and vector-redrawn assets, supporting automatic system DPI as well as manual `100% ~ 250%` scaling (toggleable from the top-bar settings menu).
+- **Top & Bottom Bar Controls**:
+  - Top bar: Sidebar toggle, 5 view tabs (`tracklist` / `library` / `bio` / `lyrics` / `cover`), settings menu (embedding native foobar2000 `File / Edit / View / Playback / Library / Help` root menus), and album group expand/collapse.
+  - Bottom bar: Playback controls, logarithmic volume slider, seekbar, playback order switcher, and Preferences shortcut.
+- **Tracklist**:
+  - Grouped by album with multi-disc aggregation and `discsubtitle` display. Clicking an artist name in a group header generates a playlist for that artist.
+  - Inline star ratings and play count badges (falling back through `%recorded_play_count% → %lastfm_play_count% → %play_count%`).
+  - Smooth fade truncation for long track titles/artists (with hover tooltips and slow horizontal marquee scrolling while playing).
+  - Collapsible album groups (right-click -> `Auto Expand/Collapse Playing Group` to automatically expand the playing group and collapse the previous one).
+  - Keyboard navigation (`Ctrl+A` / `Delete` / `Enter` / Arrow keys / `PgUp` / `PgDn`) and full native foobar2000 context menu.
+- **Biography**:
+  - Built-in parsers for Wikipedia (ZH / JA / EN with music-artist verification and disambiguation resolution), **TheAudioDB** (with multi-language toggle buttons), **bgm.tv**, **NicoNico Pedia**, Last.fm (requires your own API key), and Local Cache Only mode.
+  - Unified **MusicBrainz** (prioritizing `MUSICBRAINZ_ARTISTID` / `ALBUMID` / `RELEASEGROUPID`) and **Discogs** (prioritizing `DISCOGS_ARTIST_ID` / `RELEASE_ID`, requires Personal Access Token) metadata aggregation header with clickable links in the top-right corner.
+  - Context menu supports clearing images/bios, refreshing online, and marking incorrect pages.
+- **Library**: Built-in 4-mode library tree (Artist/Album, Album, Genre/Artist, and Root-based Folder Tree), supporting keyword/query filtering, persistent expand state, and album/disc/track-sorted playback.
+- **Lyrics**: Seamless **ESLyric** integration.
+- **Cover**: Skeuomorphic CD jewel-case presentation with track metadata; click or right-click to cycle through Front Cover / Back Cover / Disc / Artist Photo.
+- **Collapsible Sidebar**: Theme-drawn **Quick Search** bar (inline typing, HD flat magnifier icon, replicated toolbar options menu, persistent options/history/favorites, automatic fallback to direct Media Library search when `foo_quicksearch` is not installed) and theme-drawn **Playlist Switcher** (follows 4K scaling, unified Tracklist styling for playing/active/hover rows, drag-to-reorder, drag-and-drop tracks, Autoplaylist badges, and full context menu — no native panel required).
+
+### Requirements (All 64-bit x64)
+
+| Component | Module | Level | Source | Notes |
+| --- | --- | --- | --- | --- |
+| **foobar2000 2.x (x64)** | `foobar2000.exe` | **Required** | [Official Download](https://www.foobar2000.org/download) | 64-bit core (tested on v2.25.9 x64) |
+| **Columns UI** | `foo_ui_columns` | **Required** | [GitHub Releases](https://github.com/reupen/columns_ui/releases) | Hosts the layout preset |
+| **JSplitter** | `foo_uie_jsplitter` | **Required** | [GitHub](https://github.com/dima-lur/jsplitter) (tested v4.4.8) | Root container and JS engine |
+| **ESLyric** | `foo_uie_eslyric` | **Recommended** | [GitHub Releases](https://github.com/ESLyric/release) | Native lyrics display on the `lyrics` tab |
+| **Quick Search Toolbar** | `foo_quicksearch` | **Optional** | [foobar2000 Components](https://www.foobar2000.org/components/view/foo_quicksearch) | Sidebar search is theme-drawn; native panel is auto-hidden if mounted |
+| **Playback Statistics** | `foo_playcount` | **Recommended** | [foobar2000 Official](https://www.foobar2000.org/components/view/foo_playcount) | Provides `%rating%` and `%play_count%` |
+| **Enhanced Playback Statistics** | `foo_enhanced_playcount` | **Recommended** | [foobar2000 Components](https://www.foobar2000.org/components/view/foo_enhanced_playcount) | Provides `%recorded_play_count%` and `%lastfm_play_count%` |
+
+> No legacy 32-bit components (PSS / ELPlaylist / WSH), Spider Monkey Panel, or Lyrics3 are required.
+
+### Quick Installation
+
+**Important: Back up your profile directory before installing.**
+
+1. **Install Components**: Install foobar2000 v2.x (x64), Columns UI, JSplitter, and any recommended components via `File → Preferences → Components → Install...`.
+2. **Copy Theme Files**: Copy the entire `mono_lite_HD` folder into `%APPDATA%\foobar2000-v2\mono_lite_HD\` (or `<foobar2000>\profile\mono_lite_HD\` for portable installations).
+3. **Create Columns UI Layout**:
+   - Open `File → Preferences → Display → Columns UI → Layout`, create a `New` preset (e.g., `MonoLite HD`).
+   - Remove the default `Playlist view` root, right-click → `Add panel → Containers → JSplitter`, and click `Apply` below the layout tree.
+   - Select **JSplitter** → `Configure panel...` → `Edit script...`, clear the default script, enter the line below, save, and close:
+     ```javascript
+     include(fb.ProfilePath + "mono_lite_HD\\scripts\\main.js");
+     ```
+4. **Add Child Panels (Optional)**: Right-click the JSplitter panel → `Add Child`:
+   - `Panels → ESLyric` (Lyrics tab)
+   - `Toolbars → Quick Search Toolbar` (Optional; theme-drawn search & playlist switcher replace the native sidebar panels automatically)
+5. **Enable Columns UI**: In `Preferences → Display`, set `User interface module` to `Columns UI` and click `Apply`. Exit foobar2000 cleanly (`File → Exit`) once loaded to save the layout.
+
+### License & Credits
+
+- **License**: Released under **MITNC (MIT Non-Commercial)** — see [LICENSE](LICENSE) (<https://github.com/the-shop/mitnc>).
+- **Credits**: Visual design inspired by **MonoLite Plus** (<https://sparanoid.com/work/monolite-plus/>); modern foobar2000 2.x integration patterns referenced from **Georgia-ReBORN** (<https://github.com/TT-ReBORN/Georgia-ReBORN>).
 
