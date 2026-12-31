@@ -674,6 +674,25 @@ const TracklistView = {
         return title || artist;
     },
 
+    _hitTestRatingStar(vrowIdx, x) {
+        if (vrowIdx < 0 || vrowIdx >= this.vrows.length) return "";
+        const vr = this.vrows[vrowIdx];
+        if (vr.type !== "track" || !vr.track || !(vr.track.rating > 0)) return "";
+        // Star is replaced by the playing/paused indicator on the active playing row
+        if (fb.IsPlaying) {
+            const loc = plman.GetPlayingItemLocation();
+            if (loc && loc.IsValid && loc.PlaylistIndex === plman.ActivePlaylist && loc.PlaylistItemIndex === vr.track.plIndex) {
+                return "";
+            }
+        }
+        const starX = this.x + S(8);
+        const starW = S(22);
+        if (x >= starX && x <= starX + starW) {
+            return `Rating ${vr.track.rating}`;
+        }
+        return "";
+    },
+
     _hitTestTruncatedAlbum(vrowIdx, x, y) {
         if (vrowIdx < 0 || vrowIdx >= this.vrows.length) return "";
         const vr = this.vrows[vrowIdx];
@@ -1250,9 +1269,12 @@ const TracklistView = {
         }
         let tipText = "";
         if (!this.scrollTimer && newArtistRow === -1) {
-            const truncVr = this._hitTestTruncatedTitle(idx, x);
-            if (truncVr) tipText = this._formatTrackTooltip(truncVr);
-            else tipText = this._hitTestTruncatedAlbum(idx, x, y);
+            tipText = this._hitTestRatingStar(idx, x);
+            if (!tipText) {
+                const truncVr = this._hitTestTruncatedTitle(idx, x);
+                if (truncVr) tipText = this._formatTrackTooltip(truncVr);
+                else tipText = this._hitTestTruncatedAlbum(idx, x, y);
+            }
         }
         this._setTrackTip(tipText);
         if (idx !== this.hoverVRow || newArtistRow !== this.hoverArtistRow) {

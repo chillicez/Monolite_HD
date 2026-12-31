@@ -514,7 +514,7 @@ const Shell = {
                     const visOffset = visStart > 0 ? gr.CalcTextWidth(shownText.slice(0, visStart), f) - scrollX : -scrollX;
                     gr.GdiDrawText(visText, f, COL.rowText, tr.x + Math.max(0, visOffset), tr.y, tr.w - Math.max(0, visOffset), tr.h, DT_LV);
 
-                    // IME composition preview: accent colour + underline
+                    // IME composition preview: dark text (already drawn above) + crisp underline
                     if (imeOn) {
                         const compStart = insPos;
                         const compEnd = insPos + QuickSearch.imeText.length;
@@ -525,9 +525,8 @@ const Shell = {
                             const x1 = Math.max(tr.x, pxStart);
                             const x2 = Math.min(tr.x + tr.w, pxEnd);
                             if (x2 > x1) {
-                                gr.GdiDrawText(shownText.slice(cStart, compEnd), f, COL.accent, x1, tr.y, x2 - x1, tr.h, DT_LV);
                                 const ulY = tr.y + tr.h - S(4);
-                                gr.FillSolidRect(x1, ulY, x2 - x1, Math.max(1, S1(1)), COL.accent);
+                                gr.FillSolidRect(x1, ulY, x2 - x1, Math.max(1, S1(1)), COL.rowText);
                             }
                         }
                     }
@@ -539,7 +538,7 @@ const Shell = {
                 if (QuickSearch.caretVisible || imeOn) {
                     const cx = Math.max(tr.x, Math.min(tr.x + tr.w - S1(1), drawX + caretPx));
                     const padY = S(4);
-                    gr.FillSolidRect(cx, tr.y + padY, S1(1), tr.h - padY * 2, imeOn ? COL.accent : COL.rowText);
+                    gr.FillSolidRect(cx, tr.y + padY, S1(1), tr.h - padY * 2, COL.rowText);
                 }
 
                 // Anchor the IME candidate / composition window to the insertion point

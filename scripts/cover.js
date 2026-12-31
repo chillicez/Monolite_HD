@@ -25,20 +25,105 @@ const CoverView = {
     _geoKey: "",
     _geo: null,
     _layers: null,
+    _marqueeTimer: null,
+    _marquee: {
+        line1: { key: "", overflow: 0, offset: 0, dir: 1, pause: 30, rect: null },
+        line3: { key: "", overflow: 0, offset: 0, dir: 1, pause: 30, rect: null }
+    },
 
     tfLine1: fb.TitleFormat("$if($stricmp(%album artist%,%artist%),%title%,[%artist% - ]%title%)"),
     tfLine2: fb.TitleFormat("[%genre%  \u00B7  ][%date%  \u00B7  ]%codec%[ %codec_profile%][ \u00B7 %bitrate% kbps]"),
     tfLine3: fb.TitleFormat("[%album%][  [DISC%discnumber%]#%tracknumber%]"),
     tfLine4: fb.TitleFormat("$if2(%album artist%,%artist%)"),
 
+    _stopMarquee() {
+        if (this._marqueeTimer !== null) {
+            clearInterval(this._marqueeTimer);
+            this._marqueeTimer = null;
+        }
+    },
+
+    _resetMarquee() {
+        this._stopMarquee();
+        for (const k of ["line1", "line3"]) {
+            const st = this._marquee[k];
+            st.key = "";
+            st.overflow = 0;
+            st.offset = 0;
+            st.dir = 1;
+            st.pause = 30;
+            st.rect = null;
+        }
+    },
+
+    _startMarquee() {
+        if (this._marqueeTimer !== null) return;
+        this._marqueeTimer = setInterval(() => {
+            if (typeof Shell !== "undefined" && Shell.activeTab !== "cover") {
+                this._stopMarquee();
+                return;
+            }
+            const step = Math.max(1, Math.round(DPI.scale * 0.85));
+            let anyActive = false;
+            for (const k of ["line1", "line3"]) {
+                const st = this._marquee[k];
+                if (st.overflow <= 0 || !st.rect) continue;
+                anyActive = true;
+                if (st.pause > 0) {
+                    st.pause--;
+                    continue;
+                }
+                st.offset += st.dir * step;
+                if (st.offset >= st.overflow) {
+                    st.offset = st.overflow;
+                    st.dir = -1;
+                    st.pause = 30;
+                } else if (st.offset <= 0) {
+                    st.offset = 0;
+                    st.dir = 1;
+                    st.pause = 30;
+                }
+                window.RepaintRect(this.x, st.rect.y, this.w, st.rect.h);
+            }
+            if (!anyActive) this._stopMarquee();
+        }, 50);
+    },
+
+    _maskMarqueeEdges(gr, x, y, w, h, L) {
+        const leftW = Math.max(0, Math.round(x - this.x));
+        const rightX = Math.round(x + w);
+        const rightW = Math.max(0, Math.round(this.x + this.w - rightX));
+        const iy = Math.round(y);
+        const ih = Math.max(1, Math.round(h));
+        if (L && L.bg && L.bg.Width > 0 && L.bg.Height > 0) {
+            const sy = Math.max(0, Math.min(L.bg.Height - 1, Math.round(iy - this.y)));
+            const sh = Math.max(1, Math.min(ih, L.bg.Height - sy));
+            if (leftW > 0) {
+                const sw = Math.min(leftW, L.bg.Width);
+                gr.DrawImage(L.bg, this.x, iy, leftW, ih, 0, sy, sw, sh, 0, 255);
+            }
+            if (rightW > 0) {
+                const sx = Math.max(0, Math.min(L.bg.Width - 1, Math.round(rightX - this.x)));
+                const sw = Math.max(1, Math.min(rightW, L.bg.Width - sx));
+                gr.DrawImage(L.bg, rightX, iy, rightW, ih, sx, sy, sw, sh, 0, 255);
+            }
+        } else {
+            if (leftW > 0) gr.FillSolidRect(this.x, iy, leftW, ih, RGB(230, 232, 236));
+            if (rightW > 0) gr.FillSolidRect(rightX, iy, rightW, ih, RGB(230, 232, 236));
+        }
+    },
+
     setBounds(x, y, w, h) {
+        const changed = (this.w !== Math.max(0, w) || this.h !== Math.max(0, h));
         this.x = x;
         this.y = y;
         this.w = Math.max(0, w);
         this.h = Math.max(0, h);
+        if (changed) this._resetMarquee();
     },
 
     updateTrack(metadb) {
+        this._resetMarquee();
         this.metadb = metadb || (fb.IsPlaying ? fb.GetNowPlaying() : fb.GetFocusItem());
         if (!this.metadb) {
             this.meta = { line1: "MonoLite HD", line2: "No track selected", line3: "", line4: "" };
@@ -199,10 +284,44 @@ const CoverView = {
         const fAlbum = Fonts.get(18, 1);
         const fArtist = Fonts.get(16, 1);
 
-        this._drawEtchedCentered(gr, this.meta.line1, fTitle, textX, textTop, textW, S(34), RGB(18, 18, 22), RGBA(175, 178, 195, 180));
+        this._drawMarqueeOrCentered(gr, "line1", this.meta.line1, fTitle, textX, textTop, textW, S(34), RGB(18, 18, 22), RGBA(175, 178, 195, 180), L);
         this._drawEtchedCentered(gr, this.meta.line2, fMeta, textX, textTop + S(36), textW, S(24), RGB(88, 90, 98), RGBA(255, 255, 255, 210));
-        this._drawEtchedCentered(gr, this.meta.line3, fAlbum, textX, textTop + S(64), textW, S(30), RGB(25, 25, 30), RGBA(175, 178, 195, 170));
+        this._drawMarqueeOrCentered(gr, "line3", this.meta.line3, fAlbum, textX, textTop + S(64), textW, S(30), RGB(25, 25, 30), RGBA(175, 178, 195, 170), L);
         this._drawEtchedCentered(gr, this.meta.line4, fArtist, textX, textTop + S(96), textW, S(28), RGB(55, 55, 65), RGBA(185, 188, 205, 160));
+    },
+
+    _drawMarqueeOrCentered(gr, slotKey, text, font, x, y, w, h, mainCol, shadowCol, L) {
+        const st = this._marquee[slotKey];
+        if (!text || y + h > this.y + this.h + S(8)) {
+            if (st) { st.overflow = 0; st.rect = null; }
+            return;
+        }
+        const tw = gr.CalcTextWidth(text, font);
+        if (tw <= w) {
+            st.overflow = 0;
+            st.rect = null;
+            this._drawEtchedCentered(gr, text, font, x, y, w, h, mainCol, shadowCol);
+            return;
+        }
+        const overflow = Math.ceil(tw - w);
+        const key = `${text}|${w}|${h}|${DPI.scale}`;
+        if (st.key !== key) {
+            st.key = key;
+            st.offset = 0;
+            st.dir = 1;
+            st.pause = 30;
+        }
+        st.overflow = overflow;
+        st.rect = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+        if (st.offset > overflow) st.offset = overflow;
+        const off = Math.max(0, Math.min(overflow, Math.round(st.offset)));
+        const drawX = Math.round(x - off);
+        const drawW = Math.ceil(tw + S(4));
+        const dtClip = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+        gr.GdiDrawText(text, font, shadowCol, drawX, Math.round(y + S1(1)), drawW, Math.round(h), dtClip);
+        gr.GdiDrawText(text, font, mainCol, drawX, Math.round(y), drawW, Math.round(h), dtClip);
+        this._maskMarqueeEdges(gr, x, y, w, h, L);
+        this._startMarquee();
     },
 
     _drawEtchedCentered(gr, text, font, x, y, w, h, mainCol, shadowCol) {
