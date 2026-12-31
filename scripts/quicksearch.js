@@ -448,6 +448,9 @@ const QuickSearch = {
     },
 
     focus(selectAll = true) {
+        if (typeof LibraryView !== "undefined" && LibraryView.filterEditing) {
+            LibraryView.blurFilter();
+        }
         const st = this.load();
         if (!this.editing) {
             this.editing = true;
@@ -456,7 +459,8 @@ const QuickSearch = {
             this.imeText = "";
             this.imeCursor = 0;
             this._imePosKey = "";
-            try { window.DlgCode = 0x0084; } catch (e) {} // DLGC_WANTALLKEYS | DLGC_WANTCHARS
+            try { window.DlgCode = 0x0087; } catch (e) {} // DLGC_WANTARROWS | DLGC_WANTTAB | DLGC_WANTALLKEYS | DLGC_WANTCHARS
+            try { if (typeof window.SetShortcutFilter === "function") window.SetShortcutFilter(true, false, false); } catch (e) {}
         }
         if (selectAll) {
             this.selStart = 0;
@@ -483,7 +487,12 @@ const QuickSearch = {
             clearTimeout(this._enterTimer);
             this._enterTimer = null;
         }
-        try { window.DlgCode = 0; } catch (e) {}
+        try {
+            if (typeof LibraryView === "undefined" || !LibraryView.filterEditing) {
+                window.DlgCode = 0;
+                if (typeof window.SetShortcutFilter === "function") window.SetShortcutFilter(false);
+            }
+        } catch (e) {}
         this.selStart = 0;
         this.selEnd = 0;
         this._refreshRow();

@@ -1,6 +1,9 @@
 # Changelog
 
 ## [1.7.1] - 2027-01-01
+- **Quick Search & Library 内嵌输入框与快捷键冲突修复**：
+  - 接入 JSplitter `window.SetShortcutFilter(true, false, false)`，在 Quick Search 与 Library 筛选框聚焦输入期间屏蔽播放器快捷键，彻底解决输入空格误触发播放/暂停的问题（失焦或脚本重载时自动恢复）。
+  - Library 视图右上角筛选框改造为原位内嵌输入（移除 `InputBox` 弹窗），完整支持 Google 日文 / 搜狗中文等 IME 组合态预览（深黑色字体 + 下划线）与候选窗锚定，并支持 `×` 一键清空与常规文本编辑快捷键。
 - **清理未使用贴图与旧构建脚本**：
   - 删除不再被主题引用的 5 张贴图：`images/album_list.png`（旧 PSS 底栏遗留）、`images/prev_rew.png`、`images/prev_rew_h.png`、`images/next_ff.png`、`images/next_ff_h.png`（2026-12-29 换用标准上一曲/下一曲图标后保留的旧双三角图）。
   - 从仓库移除 `tools/build_hd_assets.py`（旧版 waifu2x 4x AI 超分构建脚本，其负责的标签与按钮图标已由矢量重绘脚本取代；保留在用的 `disc.png`、`sb_knob.png`、`splitter.png`、`sb_bg.*`、`cd_cover/*` 贴图不再需要该脚本重建）。

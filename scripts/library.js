@@ -17,6 +17,27 @@ const LibraryView = {
     filterText: "",
     filterError: "",
 
+    // Inline filter editor state (supports CJK/Japanese IME + Spacebar capture)
+    filterEditing: false,
+    filterEditText: "",
+    filterCaretPos: 0,
+    filterSelStart: 0,
+    filterSelEnd: 0,
+    filterCaretVisible: true,
+    _filterCaretTimer: null,
+    filterImeActive: false,
+    filterImeText: "",
+    filterImeCursor: 0,
+    _filterLastImeTime: 0,
+    _filterLastCharTime: 0,
+    _filterEnterTimer: null,
+    _filterImePosKey: "",
+    _filterRect: { x: 0, y: 0, w: 0, h: 0 },
+    _filterTextRect: { x: 0, y: 0, w: 0, h: 0 },
+    _filterClearRect: { x: 0, y: 0, w: 0, h: 0 },
+    _filterHover: false,
+    _filterClearHover: false,
+
     rootNodes: [],
     flatRows: [], // { node, depth }
     expandedSet: new Set(),
@@ -387,6 +408,340 @@ const LibraryView = {
         }
     },
 
+    // --- Inline Filter Editor (with full IME support) ----------------------
+    _repaintToolbar() {
+        if (this.w > 0 && this.barH > 0) {
+            window.RepaintRect(this.x, this.y, this.w, this.barH);
+        }
+    },
+
+    _startFilterCaretBlink() {
+        this._stopFilterCaretBlink();
+        this.filterCaretVisible = true;
+        this._filterCaretTimer = setInterval(() => {
+            if (!this.filterEditing) {
+                this._stopFilterCaretBlink();
+                return;
+            }
+            this.filterCaretVisible = !this.filterCaretVisible;
+            this._repaintToolbar();
+        }, 530);
+    },
+
+    _stopFilterCaretBlink() {
+        if (this._filterCaretTimer !== null) {
+            clearInterval(this._filterCaretTimer);
+            this._filterCaretTimer = null;
+        }
+    },
+
+    _resetFilterCaretBlink() {
+        this.filterCaretVisible = true;
+        if (this.filterEditing) this._startFilterCaretBlink();
+    },
+
+    focusFilter(selectAll = true) {
+        if (typeof QuickSearch !== "undefined" && QuickSearch.editing) {
+            QuickSearch.blur();
+        }
+        if (!this.filterEditing) {
+            this.filterEditing = true;
+            this.filterEditText = this.filterText || "";
+            this.filterImeActive = false;
+            this.filterImeText = "";
+            this.filterImeCursor = 0;
+            this._filterImePosKey = "";
+            try { window.DlgCode = 0x0087; } catch (e) {} // DLGC_WANTARROWS | DLGC_WANTTAB | DLGC_WANTALLKEYS | DLGC_WANTCHARS
+            try { if (typeof window.SetShortcutFilter === "function") window.SetShortcutFilter(true, false, false); } catch (e) {}
+        }
+        if (selectAll) {
+            this.filterSelStart = 0;
+            this.filterSelEnd = this.filterEditText.length;
+            this.filterCaretPos = this.filterEditText.length;
+        } else {
+            this.filterCaretPos = this.filterEditText.length;
+            this.filterSelStart = this.filterCaretPos;
+            this.filterSelEnd = this.filterCaretPos;
+        }
+        this._startFilterCaretBlink();
+        this._repaintToolbar();
+    },
+
+    blurFilter() {
+        if (!this.filterEditing) return;
+        this.filterEditing = false;
+        this._stopFilterCaretBlink();
+        if (this._filterEnterTimer !== null) {
+            clearTimeout(this._filterEnterTimer);
+            this._filterEnterTimer = null;
+        }
+        this.filterImeActive = false;
+        this.filterImeText = "";
+        this.filterImeCursor = 0;
+        this._filterImePosKey = "";
+        this.filterSelStart = 0;
+        this.filterSelEnd = 0;
+        try {
+            if (typeof QuickSearch === "undefined" || !QuickSearch.editing) {
+                window.DlgCode = 0;
+                if (typeof window.SetShortcutFilter === "function") window.SetShortcutFilter(false);
+            }
+        } catch (e) {}
+        this._repaintToolbar();
+    },
+
+    clearFilter() {
+        this.filterEditText = "";
+        this.filterText = "";
+        this.filterError = "";
+        this.filterImeActive = false;
+        this.filterImeText = "";
+        this.filterImeCursor = 0;
+        this.filterCaretPos = 0;
+        this.filterSelStart = 0;
+        this.filterSelEnd = 0;
+        this.scrollY = 0;
+        this.buildTree();
+        if (this.filterEditing) this._resetFilterCaretBlink();
+        window.RepaintRect(this.x, this.y, this.w, this.h);
+    },
+
+    _applyFilter(q) {
+        this.filterText = String(q || "").trim();
+        this.scrollY = 0;
+        this.buildTree();
+        window.RepaintRect(this.x, this.y, this.w, this.h);
+    },
+
+    _filterHasSelection() {
+        return this.filterSelStart !== this.filterSelEnd;
+    },
+
+    _filterSelBounds() {
+        return this.filterSelStart <= this.filterSelEnd
+            ? [this.filterSelStart, this.filterSelEnd]
+            : [this.filterSelEnd, this.filterSelStart];
+    },
+
+    _filterReplaceSelection(insertStr) {
+        const [a, b] = this._filterSelBounds();
+        this.filterEditText = this.filterEditText.slice(0, a) + insertStr + this.filterEditText.slice(b);
+        this.filterCaretPos = a + insertStr.length;
+        this.filterSelStart = this.filterCaretPos;
+        this.filterSelEnd = this.filterCaretPos;
+    },
+
+    _filterImeInsertPos() {
+        if (this._filterHasSelection()) return this._filterSelBounds()[0];
+        return this.filterCaretPos;
+    },
+
+    _syncFilterImePosition(x, y) {
+        const key = (this.filterEditing ? "1" : "0") + "," + Math.round(x) + "," + Math.round(y);
+        if (key === this._filterImePosKey) return;
+        this._filterImePosKey = key;
+        try {
+            if (typeof window.SetImePosition === "function") {
+                window.SetImePosition(Math.round(x), Math.round(y));
+            }
+        } catch (e) {}
+    },
+
+    onChar(code) {
+        if (!this.filterEditing) return false;
+        if (code < 32 || code === 127) return true;
+        if (utils.IsKeyPressed(VK_CONTROL)) return true;
+        this._filterLastCharTime = Date.now();
+        if (this.filterImeActive || this.filterImeText) {
+            this.filterImeActive = false;
+            this.filterImeText = "";
+            this.filterImeCursor = 0;
+        }
+        if (this._filterEnterTimer !== null) {
+            clearTimeout(this._filterEnterTimer);
+            this._filterEnterTimer = null;
+        }
+        this._filterReplaceSelection(String.fromCharCode(code));
+        this._resetFilterCaretBlink();
+        this._repaintToolbar();
+        return true;
+    },
+
+    onImeStart() {
+        if (!this.filterEditing) return;
+        this.filterImeActive = true;
+        this.filterImeText = "";
+        this.filterImeCursor = 0;
+        this._filterLastImeTime = Date.now();
+        this._resetFilterCaretBlink();
+        this._repaintToolbar();
+    },
+
+    onImeUpdate(text, cursor) {
+        if (!this.filterEditing) return;
+        const t = text == null ? "" : String(text);
+        this.filterImeActive = true;
+        this.filterImeText = t;
+        const c = (typeof cursor === "number" && cursor >= 0) ? cursor : t.length;
+        this.filterImeCursor = Math.max(0, Math.min(t.length, c));
+        this._filterLastImeTime = Date.now();
+        this._resetFilterCaretBlink();
+        this._repaintToolbar();
+    },
+
+    onImeEnd() {
+        if (!this.filterImeActive && !this.filterImeText) return;
+        this.filterImeActive = false;
+        this.filterImeText = "";
+        this.filterImeCursor = 0;
+        this._filterLastImeTime = Date.now();
+        this._repaintToolbar();
+    },
+
+    _onFilterKeyDown(vkey) {
+        if (vkey === 229 || this.filterImeActive) {
+            this._filterLastImeTime = Date.now();
+            return true;
+        }
+        const ctrl = utils.IsKeyPressed(VK_CONTROL);
+        const shift = utils.IsKeyPressed(VK_SHIFT);
+
+        if (vkey === VK_RETURN) {
+            const commit = () => {
+                this._filterEnterTimer = null;
+                if (!this.filterEditing) return;
+                const q = this.filterEditText.trim();
+                this.blurFilter();
+                this._applyFilter(q);
+            };
+            if (Date.now() - this._filterLastImeTime < 500) {
+                if (this._filterEnterTimer !== null) clearTimeout(this._filterEnterTimer);
+                const tBefore = this._filterLastCharTime;
+                this._filterEnterTimer = setTimeout(() => {
+                    this._filterEnterTimer = null;
+                    if (this._filterLastCharTime > tBefore) return;
+                    commit();
+                }, 40);
+                return true;
+            }
+            commit();
+            return true;
+        }
+        if (vkey === VK_ESCAPE) {
+            this.blurFilter();
+            return true;
+        }
+        if (ctrl && vkey === 0x41) { // Ctrl+A
+            this.filterSelStart = 0;
+            this.filterSelEnd = this.filterEditText.length;
+            this.filterCaretPos = this.filterEditText.length;
+            this._resetFilterCaretBlink();
+            this._repaintToolbar();
+            return true;
+        }
+        if (ctrl && (vkey === 0x43 || vkey === 0x58)) { // Ctrl+C / Ctrl+X
+            const [a, b] = this._filterSelBounds();
+            const txt = a !== b ? this.filterEditText.slice(a, b) : this.filterEditText;
+            try {
+                if (txt && typeof utils.SetClipboardText === "function") utils.SetClipboardText(txt);
+            } catch (e) {}
+            if (vkey === 0x58 && a !== b) {
+                this._filterReplaceSelection("");
+                this._resetFilterCaretBlink();
+                this._repaintToolbar();
+            }
+            return true;
+        }
+        if (ctrl && vkey === 0x56) { // Ctrl+V
+            let clip = "";
+            try {
+                if (typeof utils.GetClipboardText === "function") {
+                    clip = String(utils.GetClipboardText(window.ID) || "").replace(/[\r\n\t]+/g, " ");
+                }
+            } catch (e) {}
+            if (clip) {
+                this._filterReplaceSelection(clip);
+                this._resetFilterCaretBlink();
+                this._repaintToolbar();
+            }
+            return true;
+        }
+        if (vkey === 0x08) { // Backspace
+            if (this._filterHasSelection()) {
+                this._filterReplaceSelection("");
+            } else if (this.filterCaretPos > 0) {
+                this.filterEditText = this.filterEditText.slice(0, this.filterCaretPos - 1) + this.filterEditText.slice(this.filterCaretPos);
+                this.filterCaretPos--;
+                this.filterSelStart = this.filterCaretPos;
+                this.filterSelEnd = this.filterCaretPos;
+            }
+            this._resetFilterCaretBlink();
+            this._repaintToolbar();
+            return true;
+        }
+        if (vkey === VK_DELETE) {
+            if (this._filterHasSelection()) {
+                this._filterReplaceSelection("");
+            } else if (this.filterCaretPos < this.filterEditText.length) {
+                this.filterEditText = this.filterEditText.slice(0, this.filterCaretPos) + this.filterEditText.slice(this.filterCaretPos + 1);
+                this.filterSelStart = this.filterCaretPos;
+                this.filterSelEnd = this.filterCaretPos;
+            }
+            this._resetFilterCaretBlink();
+            this._repaintToolbar();
+            return true;
+        }
+        if (vkey === 0x25) { // Left
+            if (!shift && this._filterHasSelection()) {
+                const [a] = this._filterSelBounds();
+                this.filterCaretPos = a;
+                this.filterSelStart = a;
+                this.filterSelEnd = a;
+            } else {
+                const next = Math.max(0, this.filterCaretPos - 1);
+                this.filterCaretPos = next;
+                if (shift) this.filterSelEnd = next;
+                else { this.filterSelStart = next; this.filterSelEnd = next; }
+            }
+            this._resetFilterCaretBlink();
+            this._repaintToolbar();
+            return true;
+        }
+        if (vkey === 0x27) { // Right
+            if (!shift && this._filterHasSelection()) {
+                const [, b] = this._filterSelBounds();
+                this.filterCaretPos = b;
+                this.filterSelStart = b;
+                this.filterSelEnd = b;
+            } else {
+                const next = Math.min(this.filterEditText.length, this.filterCaretPos + 1);
+                this.filterCaretPos = next;
+                if (shift) this.filterSelEnd = next;
+                else { this.filterSelStart = next; this.filterSelEnd = next; }
+            }
+            this._resetFilterCaretBlink();
+            this._repaintToolbar();
+            return true;
+        }
+        if (vkey === VK_HOME) {
+            this.filterCaretPos = 0;
+            if (shift) this.filterSelEnd = 0;
+            else { this.filterSelStart = 0; this.filterSelEnd = 0; }
+            this._resetFilterCaretBlink();
+            this._repaintToolbar();
+            return true;
+        }
+        if (vkey === VK_END) {
+            this.filterCaretPos = this.filterEditText.length;
+            if (shift) this.filterSelEnd = this.filterEditText.length;
+            else { this.filterSelStart = this.filterEditText.length; this.filterSelEnd = this.filterEditText.length; }
+            this._resetFilterCaretBlink();
+            this._repaintToolbar();
+            return true;
+        }
+        return true;
+    },
+
     paint(gr) {
         if (this.w <= 10 || this.h <= 10) return;
         this.ensureLoaded();
@@ -418,19 +773,102 @@ const LibraryView = {
             bx += bw + S(8);
         }
 
-        // Right filter badge
-        const filterLabel = this.filterError
-            ? `筛选出错: ${this.filterText}`
-            : (this.filterText ? `筛选: ${this.filterText} (点击清除/修改)` : "筛选媒体库...");
-        const filterCol = this.filterError ? RGB(200, 50, 50) : (this.filterText ? COL.badgePlaying : COL.grpSub);
-        const filterBorder = this.filterError ? RGB(200, 50, 50) : (this.filterText ? COL.badgePlaying : COL.topBorder);
-        const fw = Math.min(S(240), gr.CalcTextWidth(filterLabel, fNorm) + S(22));
+        // Right inline filter input box (supports CJK/Japanese IME)
+        const maxAvailW = this.x + this.w - bx - S(20);
+        const fw = Math.min(S(240), maxAvailW);
+        const fh = S(22);
         const fx = this.x + this.w - fw - S(12);
-        const fy = by + Math.round((this.barH - S(22)) / 2);
-        if (fx > bx + S(8)) {
-            gr.FillRoundRect(fx, fy, fw, S(22), S(4), S(4), COL.white);
-            gr.DrawRoundRect(fx, fy, fw, S(22), S(4), S(4), 1, filterBorder);
-            gr.GdiDrawText(filterLabel, fNorm, filterCol, fx + S(8), fy, fw - S(14), S(22), DT_LV);
+        const fy = by + Math.round((this.barH - fh) / 2);
+        const clearW = S(18);
+        if (fw >= S(90)) {
+            this._filterRect = { x: fx, y: fy, w: fw, h: fh };
+            this._filterClearRect = { x: fx + fw - clearW - S(2), y: fy, w: clearW, h: fh };
+            this._filterTextRect = { x: fx + S(7), y: fy, w: Math.max(S(20), fw - clearW - S(10)), h: fh };
+
+            const editing = this.filterEditing;
+            const displayText = editing ? this.filterEditText : (this.filterText || "");
+            const hasErr = !editing && !!this.filterError;
+            const filterBorder = hasErr
+                ? RGB(200, 50, 50)
+                : ((editing || this._filterHover || this.filterText) ? COL.accent : COL.topBorder);
+
+            gr.FillRoundRect(fx, fy, fw, fh, S(4), S(4), COL.white);
+            gr.DrawRoundRect(fx, fy, fw, fh, S(4), S(4), S1(1), filterBorder);
+
+            const tr = this._filterTextRect;
+            const fInput = Fonts.get(11, 0);
+            if (editing) {
+                const imeOn = this.filterImeActive && !!this.filterImeText;
+                const insPos = imeOn ? this._filterImeInsertPos() : this.filterCaretPos;
+                const shownText = imeOn
+                    ? displayText.slice(0, insPos) + this.filterImeText + displayText.slice(insPos)
+                    : displayText;
+                const caretIndex = imeOn ? insPos + this.filterImeCursor : this.filterCaretPos;
+                const caretPx = caretIndex > 0 ? gr.CalcTextWidth(shownText.slice(0, caretIndex), fInput) : 0;
+                const scrollX = Math.max(0, caretPx - (tr.w - S(4)));
+                const drawX = tr.x - scrollX;
+
+                if (!imeOn && this._filterHasSelection()) {
+                    const [a, b] = this._filterSelBounds();
+                    const x1 = Math.max(tr.x, drawX + (a > 0 ? gr.CalcTextWidth(shownText.slice(0, a), fInput) : 0));
+                    const x2 = Math.min(tr.x + tr.w, drawX + gr.CalcTextWidth(shownText.slice(0, b), fInput));
+                    if (x2 > x1) {
+                        const padY = S(3);
+                        gr.FillSolidRect(x1, tr.y + padY, x2 - x1, tr.h - padY * 2, RGBA(147, 170, 50, 75));
+                    }
+                }
+
+                if (shownText) {
+                    let visStart = 0;
+                    if (scrollX > 0) {
+                        while (visStart < shownText.length && gr.CalcTextWidth(shownText.slice(0, visStart), fInput) < scrollX) {
+                            visStart++;
+                        }
+                    }
+                    const visText = shownText.slice(visStart);
+                    const visOffset = visStart > 0 ? gr.CalcTextWidth(shownText.slice(0, visStart), fInput) - scrollX : -scrollX;
+                    gr.GdiDrawText(visText, fInput, COL.rowText, tr.x + Math.max(0, visOffset), tr.y, tr.w - Math.max(0, visOffset), tr.h, DT_LV);
+
+                    if (imeOn) {
+                        const compStart = insPos;
+                        const compEnd = insPos + this.filterImeText.length;
+                        const cStart = Math.max(compStart, visStart);
+                        if (cStart < compEnd) {
+                            const pxStart = drawX + (cStart > 0 ? gr.CalcTextWidth(shownText.slice(0, cStart), fInput) : 0);
+                            const pxEnd = drawX + gr.CalcTextWidth(shownText.slice(0, compEnd), fInput);
+                            const x1 = Math.max(tr.x, pxStart);
+                            const x2 = Math.min(tr.x + tr.w, pxEnd);
+                            if (x2 > x1) {
+                                const ulY = tr.y + tr.h - S(3);
+                                gr.FillSolidRect(x1, ulY, x2 - x1, Math.max(1, S1(1)), COL.rowText);
+                            }
+                        }
+                    }
+                } else {
+                    gr.GdiDrawText("筛选媒体库...", fInput, COL.grpSub, tr.x, tr.y, tr.w, tr.h, DT_LV);
+                }
+
+                if (this.filterCaretVisible || imeOn) {
+                    const cx = Math.max(tr.x, Math.min(tr.x + tr.w - S1(1), drawX + caretPx));
+                    const padY = S(3);
+                    gr.FillSolidRect(cx, tr.y + padY, S1(1), tr.h - padY * 2, COL.rowText);
+                }
+
+                const imeX = Math.max(tr.x, Math.min(tr.x + tr.w, drawX + caretPx));
+                this._syncFilterImePosition(imeX, fy + fh);
+            } else if (displayText) {
+                gr.GdiDrawText(displayText, fInput, hasErr ? RGB(200, 50, 50) : COL.rowText, tr.x, tr.y, tr.w, tr.h, DT_LV);
+            } else {
+                gr.GdiDrawText("筛选媒体库...", fInput, COL.grpSub, tr.x, tr.y, tr.w, tr.h, DT_LV);
+            }
+
+            if (displayText) {
+                const cr = this._filterClearRect;
+                const fc = Fonts.get(11, 1);
+                gr.GdiDrawText("\u00D7", fc, this._filterClearHover ? COL.accent : COL.grpSub, cr.x, cr.y, cr.w, cr.h, DT_CV);
+            }
+        } else {
+            this._filterRect = { x: 0, y: 0, w: 0, h: 0 };
         }
 
         // 2. Tree Rows
@@ -477,13 +915,42 @@ const LibraryView = {
         }
     },
 
+    _inRect(x, y, r) {
+        return r && r.w > 0 && r.h > 0 && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+    },
+
     onMouseMove(x, y) {
         if (y < this.y + this.barH) {
+            const hasText = !!(this.filterEditing ? this.filterEditText : this.filterText);
+            const overFilter = this._inRect(x, y, this._filterRect);
+            const overClear = hasText && this._inRect(x, y, this._filterClearRect);
+            if (overClear) window.SetCursor(IDC_HAND);
+            else if (overFilter) window.SetCursor(32513); // IDC_IBEAM
+            else {
+                let overBtn = false;
+                for (let i = 0; i < this._modeBtnRects.length; i++) {
+                    if (x >= this._modeBtnRects[i].x1 && x <= this._modeBtnRects[i].x2) { overBtn = true; break; }
+                }
+                window.SetCursor(overBtn ? IDC_HAND : IDC_ARROW);
+            }
+            let barDirty = false;
+            if (overFilter !== this._filterHover || overClear !== this._filterClearHover) {
+                this._filterHover = overFilter;
+                this._filterClearHover = overClear;
+                barDirty = true;
+            }
             if (this.hoverRow !== -1) {
                 this.hoverRow = -1;
                 window.RepaintRect(this.x, this.y, this.w, this.h);
+            } else if (barDirty) {
+                this._repaintToolbar();
             }
             return;
+        }
+        if (this._filterHover || this._filterClearHover) {
+            this._filterHover = false;
+            this._filterClearHover = false;
+            this._repaintToolbar();
         }
         const idx = Math.floor((y - (this.y + this.barH) + this.scrollY) / this.rowH);
         const valid = (idx >= 0 && idx < this.flatRows.length) ? idx : -1;
@@ -496,6 +963,17 @@ const LibraryView = {
     onMouseLDown(x, y) {
         // Sub-toolbar click
         if (y < this.y + this.barH) {
+            const hasText = !!(this.filterEditing ? this.filterEditText : this.filterText);
+            if (hasText && this._inRect(x, y, this._filterClearRect)) {
+                this.clearFilter();
+                return;
+            }
+            if (this._inRect(x, y, this._filterRect)) {
+                this.focusFilter(!this.filterEditing);
+                return;
+            }
+            if (this.filterEditing) this.blurFilter();
+
             for (let i = 0; i < this._modeBtnRects.length; i++) {
                 const r = this._modeBtnRects[i];
                 if (x >= r.x1 && x <= r.x2) {
@@ -509,20 +987,10 @@ const LibraryView = {
                     return;
                 }
             }
-
-            if (x >= this.x + this.w - S(255)) {
-                try {
-                    const q = utils.InputBox(window.ID, "输入艺人/专辑/歌名关键词或 foobar2000 查询语法（留空点击确定则清除筛选）：", "筛选媒体库", this.filterText, false);
-                    if (q !== undefined && q !== null) {
-                        this.filterText = q.trim();
-                        this.scrollY = 0;
-                        this.buildTree();
-                        window.RepaintRect(this.x, this.y, this.w, this.h);
-                    }
-                } catch (e) {}
-            }
             return;
         }
+
+        if (this.filterEditing) this.blurFilter();
 
         // Tree row click: select row; clicking chevron toggles folder expand (double-click sends & plays)
         const idx = Math.floor((y - (this.y + this.barH) + this.scrollY) / this.rowH);
@@ -543,7 +1011,12 @@ const LibraryView = {
     onMouseLUp() {},
 
     onMouseLDblClk(x, y) {
-        if (y < this.y + this.barH) return;
+        if (y < this.y + this.barH) {
+            if (this._inRect(x, y, this._filterRect)) {
+                this.focusFilter(true);
+            }
+            return;
+        }
         const idx = Math.floor((y - (this.y + this.barH) + this.scrollY) / this.rowH);
         if (idx >= 0 && idx < this.flatRows.length) {
             const item = this.flatRows[idx];
@@ -662,6 +1135,9 @@ const LibraryView = {
     },
 
     onKeyDown(vkey) {
+        if (this.filterEditing) {
+            return this._onFilterKeyDown(vkey);
+        }
         if (this.flatRows.length === 0) return;
         if (vkey === VK_UP) {
             this.selectedRow = this.selectedRow <= 0 ? 0 : this.selectedRow - 1;

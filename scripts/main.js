@@ -561,6 +561,7 @@ const Shell = {
 
     switchTab(tab) {
         if (this.activeTab === tab) return;
+        if (this.activeTab === "library") LibraryView.blurFilter();
         this.activeTab = tab;
         window.SetProperty("MonoLite.ActiveTab", tab);
         // Pre-scale Cover layers BEFORE native child panels (ESLyric etc.) are hidden,
@@ -939,6 +940,9 @@ const Shell = {
         if (QuickSearch.editing) {
             QuickSearch.blur();
         }
+        if (LibraryView.filterEditing && !this._inRect(x, y, this.viewport)) {
+            LibraryView.blurFilter();
+        }
         // If the native title bar could not be restored, allow dragging the window by the empty top bar
         if (y >= 0 && y < this.topH && WindowGuard.beginMove()) {
             return;
@@ -1275,28 +1279,58 @@ function on_mouse_wheel(step) {
 }
 
 function on_char(code) {
-    QuickSearch.onChar(code);
+    if (QuickSearch.editing) {
+        QuickSearch.onChar(code);
+        return;
+    }
+    if (Shell.activeTab === "library" && LibraryView.filterEditing) {
+        LibraryView.onChar(code);
+    }
 }
 
 function on_ime_start() {
-    QuickSearch.onImeStart();
+    if (QuickSearch.editing) {
+        QuickSearch.onImeStart();
+        return;
+    }
+    if (Shell.activeTab === "library" && LibraryView.filterEditing) {
+        LibraryView.onImeStart();
+    }
 }
 
 function on_ime_update(text, cursor) {
-    QuickSearch.onImeUpdate(text, cursor);
+    if (QuickSearch.editing) {
+        QuickSearch.onImeUpdate(text, cursor);
+        return;
+    }
+    if (Shell.activeTab === "library" && LibraryView.filterEditing) {
+        LibraryView.onImeUpdate(text, cursor);
+    }
 }
 
 function on_ime_end() {
-    QuickSearch.onImeEnd();
+    if (QuickSearch.editing) {
+        QuickSearch.onImeEnd();
+        return;
+    }
+    if (Shell.activeTab === "library" && LibraryView.filterEditing) {
+        LibraryView.onImeEnd();
+    }
 }
 
 function on_focus(is_focused) {
-    if (!is_focused) QuickSearch.blur();
+    if (!is_focused) {
+        QuickSearch.blur();
+        LibraryView.blurFilter();
+    }
 }
 
 function on_key_down(vkey) {
     if (QuickSearch.editing && QuickSearch.onKeyDown(vkey)) {
-        return;
+        return true;
+    }
+    if (Shell.activeTab === "library" && LibraryView.filterEditing && LibraryView.onKeyDown(vkey)) {
+        return true;
     }
     if (Shell.activeTab === "tracklist") {
         TracklistView.onKeyDown(vkey);
@@ -1495,6 +1529,8 @@ function on_drag_drop(action, x, y, mask) {
 
 function on_script_unload() {
     QuickSearch._stopCaretBlink();
+    LibraryView._stopFilterCaretBlink();
+    try { if (typeof window.SetShortcutFilter === "function") window.SetShortcutFilter(false); } catch (e) {}
     if (Shell._metadbTimer !== null) {
         clearTimeout(Shell._metadbTimer);
         Shell._metadbTimer = null;
