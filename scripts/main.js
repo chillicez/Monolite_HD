@@ -9,7 +9,7 @@
 window.DefineScript("MonoLite HD", {
     author: "MonoLite HD x64 Port (Original Skin by Fanco86 & Sparanoid)",
     version: "2.0.0",
-    features: { drag_n_drop: true }
+    features: { drag_n_drop: true, grab_focus: true }
 });
 
 function resolveMonoLiteRoot() {
@@ -479,44 +479,72 @@ const Shell = {
             const f = Fonts.get(11, 0);
             gr.SetTextRenderingHint(5);
             if (editing) {
-                const caretPx = QuickSearch.caretPos > 0
-                    ? gr.CalcTextWidth(displayText.slice(0, QuickSearch.caretPos), f)
+                const imeOn = QuickSearch.imeActive && !!QuickSearch.imeText;
+                const insPos = imeOn ? QuickSearch.imeInsertPos() : QuickSearch.caretPos;
+                const shownText = imeOn
+                    ? displayText.slice(0, insPos) + QuickSearch.imeText + displayText.slice(insPos)
+                    : displayText;
+                const caretIndex = imeOn ? insPos + QuickSearch.imeCursor : QuickSearch.caretPos;
+                const caretPx = caretIndex > 0
+                    ? gr.CalcTextWidth(shownText.slice(0, caretIndex), f)
                     : 0;
                 const scrollX = Math.max(0, caretPx - (tr.w - S(4)));
                 const drawX = tr.x - scrollX;
 
-                // Selection highlight
-                if (QuickSearch._hasSelection()) {
+                // Selection highlight (hidden while an IME composition preview replaces it)
+                if (!imeOn && QuickSearch._hasSelection()) {
                     const [a, b] = QuickSearch._selBounds();
-                    const x1 = Math.max(tr.x, drawX + (a > 0 ? gr.CalcTextWidth(displayText.slice(0, a), f) : 0));
-                    const x2 = Math.min(tr.x + tr.w, drawX + gr.CalcTextWidth(displayText.slice(0, b), f));
+                    const x1 = Math.max(tr.x, drawX + (a > 0 ? gr.CalcTextWidth(shownText.slice(0, a), f) : 0));
+                    const x2 = Math.min(tr.x + tr.w, drawX + gr.CalcTextWidth(shownText.slice(0, b), f));
                     if (x2 > x1) {
                         const padY = S(4);
                         gr.FillSolidRect(x1, tr.y + padY, x2 - x1, tr.h - padY * 2, RGBA(147, 170, 50, 75));
                     }
                 }
 
-                if (displayText) {
+                if (shownText) {
                     // Clip text cleanly inside tr by trimming visible prefix if scrolled
                     let visStart = 0;
                     if (scrollX > 0) {
-                        while (visStart < displayText.length && gr.CalcTextWidth(displayText.slice(0, visStart), f) < scrollX) {
+                        while (visStart < shownText.length && gr.CalcTextWidth(shownText.slice(0, visStart), f) < scrollX) {
                             visStart++;
                         }
                     }
-                    const visText = displayText.slice(visStart);
-                    const visOffset = visStart > 0 ? gr.CalcTextWidth(displayText.slice(0, visStart), f) - scrollX : -scrollX;
+                    const visText = shownText.slice(visStart);
+                    const visOffset = visStart > 0 ? gr.CalcTextWidth(shownText.slice(0, visStart), f) - scrollX : -scrollX;
                     gr.GdiDrawText(visText, f, COL.rowText, tr.x + Math.max(0, visOffset), tr.y, tr.w - Math.max(0, visOffset), tr.h, DT_LV);
+
+                    // IME composition preview: accent colour + underline
+                    if (imeOn) {
+                        const compStart = insPos;
+                        const compEnd = insPos + QuickSearch.imeText.length;
+                        const cStart = Math.max(compStart, visStart);
+                        if (cStart < compEnd) {
+                            const pxStart = drawX + (cStart > 0 ? gr.CalcTextWidth(shownText.slice(0, cStart), f) : 0);
+                            const pxEnd = drawX + gr.CalcTextWidth(shownText.slice(0, compEnd), f);
+                            const x1 = Math.max(tr.x, pxStart);
+                            const x2 = Math.min(tr.x + tr.w, pxEnd);
+                            if (x2 > x1) {
+                                gr.GdiDrawText(shownText.slice(cStart, compEnd), f, COL.accent, x1, tr.y, x2 - x1, tr.h, DT_LV);
+                                const ulY = tr.y + tr.h - S(4);
+                                gr.FillSolidRect(x1, ulY, x2 - x1, Math.max(1, S1(1)), COL.accent);
+                            }
+                        }
+                    }
                 } else {
                     gr.GdiDrawText("Search\u2026", f, COL.grpSub, tr.x, tr.y, tr.w, tr.h, DT_LV);
                 }
 
-                // Blinking caret
-                if (QuickSearch.caretVisible) {
+                // Blinking caret (solid while composing)
+                if (QuickSearch.caretVisible || imeOn) {
                     const cx = Math.max(tr.x, Math.min(tr.x + tr.w - S1(1), drawX + caretPx));
                     const padY = S(4);
-                    gr.FillSolidRect(cx, tr.y + padY, S1(1), tr.h - padY * 2, COL.rowText);
+                    gr.FillSolidRect(cx, tr.y + padY, S1(1), tr.h - padY * 2, imeOn ? COL.accent : COL.rowText);
                 }
+
+                // Anchor the IME candidate / composition window to the insertion point
+                const imeX = Math.max(tr.x, Math.min(tr.x + tr.w, drawX + caretPx));
+                QuickSearch.syncImePosition(imeX, r.y + r.h);
             } else if (displayText) {
                 gr.GdiDrawText(displayText, f, noRes ? RGB(190, 70, 60) : COL.rowText, tr.x, tr.y, tr.w, tr.h, DT_LV);
             } else {
@@ -1249,6 +1277,18 @@ function on_mouse_wheel(step) {
 
 function on_char(code) {
     QuickSearch.onChar(code);
+}
+
+function on_ime_start() {
+    QuickSearch.onImeStart();
+}
+
+function on_ime_update(text, cursor) {
+    QuickSearch.onImeUpdate(text, cursor);
+}
+
+function on_ime_end() {
+    QuickSearch.onImeEnd();
 }
 
 function on_focus(is_focused) {

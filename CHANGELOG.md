@@ -4,6 +4,7 @@
 - **侧栏 Quick Search 整行重绘与框内直输**：
   - 以主题自绘搜索行替换原生 `foo_quicksearch` 工具栏（原生子面板始终隐藏）：高清扁平放大镜图标 `images/qs_search.png` / `qs_search_h.png`（4x 超采样生成、按 DPI 缩放）、圆角白底输入框、占位文字 `Search…` 与右侧 `×` 清空按钮。
   - **框内直接输入**：取消弹窗 `InputBox`，点击搜索框直接原位编辑（支持中英文输入法、`Enter` 搜索、`Esc` 取消、闪烁光标、选区高亮、水平滚动、`Ctrl+A/C/X/V` 与方向键）。
+  - **IME 组合输入支持**：接入 JSplitter 的 `on_ime_start / on_ime_update / on_ime_end` 与 `window.SetImePosition`，框内实时显示假名/拼音等临时组合文本（强调色 + 下划线）并把候选窗锚定到光标处；修复 Google 日文输入法下按键被吞、无假名预览与候选窗的问题（搜狗、手心等直接提交 `on_char` 的输入法保持兼容）。
   - 复刻原生工具栏菜单（`Search in` / `Tags` / `Match` / `New Playlist` / `New AutoPlaylist` / `History` / `Favorites` / `Preferences...`），全部状态持久化；未安装 `foo_quicksearch` 插件时自动降级为直接检索媒体库且放大镜图标无点击反馈。
   - 统一播放列表命名与复用规则：默认原地清空并重命名为 `#QuickSearch [keyword]`；勾选 `New Playlist` 新建 `QuickSearch: keyword`；勾选 `New AutoPlaylist` 新建 `Auto: keyword`。
 - **侧栏 Playlist Switcher 主题自绘接管**：

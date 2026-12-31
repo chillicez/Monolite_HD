@@ -29,7 +29,7 @@
 - **Library（媒体库）**：内置四模式目录树（按艺人/专辑、按专辑、按流派/艺人、按文件夹），支持关键词/查询语法筛选与双击播放。
 - **Lyrics（歌词）**：无缝嵌入 **ESLyric** 歌词面板。
 - **Cover（大封面）**： CD 盒拟物展示与曲目信息，单击或右键切换正面封面 / 封底 / 碟面 / 艺人照。
-- **可折叠侧栏**：主题自绘 **Quick Search** 搜索行（框内直接输入、高清扁平放大镜图标、复刻工具栏菜单、选项/历史/收藏持久化，未装 `foo_quicksearch` 时自动降级为直接检索媒体库）与 **Playlist Switcher** 播放列表切换器（完整跟随 4K 缩放，与 Tracklist 统一的深灰播放行/橄榄绿激活行/悬停高亮、支持拖拽排序、拖放加歌、Autoplaylist 标识与右键管理菜单，无需挂载原生组件）。
+- **可折叠侧栏**：主题自绘 **Quick Search** 搜索行（框内直接输入并支持 IME 组合预览与候选窗定位、高清扁平放大镜图标、复刻工具栏菜单、选项/历史/收藏持久化，未装 `foo_quicksearch` 时自动降级为直接检索媒体库）与 **Playlist Switcher** 播放列表切换器（完整跟随 4K 缩放，与 Tracklist 统一的深灰播放行/橄榄绿激活行/悬停高亮、支持拖拽排序、拖放加歌、Autoplaylist 标识与右键管理菜单，无需挂载原生组件）。
 
 ---
 
@@ -143,7 +143,7 @@ A modern 4K x64 remake of the classic **MonoLite** skin (originally by Fanco86 /
 - **Library**: Built-in 4-mode library tree (Artist/Album, Album, Genre/Artist, and Root-based Folder Tree), supporting keyword/query filtering, persistent expand state, and album/disc/track-sorted playback.
 - **Lyrics**: Seamless **ESLyric** integration.
 - **Cover**: Skeuomorphic CD jewel-case presentation with track metadata; click or right-click to cycle through Front Cover / Back Cover / Disc / Artist Photo.
-- **Collapsible Sidebar**: Theme-drawn **Quick Search** bar (inline typing, HD flat magnifier icon, replicated toolbar options menu, persistent options/history/favorites, automatic fallback to direct Media Library search when `foo_quicksearch` is not installed) and theme-drawn **Playlist Switcher** (follows 4K scaling, unified Tracklist styling for playing/active/hover rows, drag-to-reorder, drag-and-drop tracks, Autoplaylist badges, and full context menu — no native panel required).
+- **Collapsible Sidebar**: Theme-drawn **Quick Search** bar (inline typing with IME composition preview and candidate-window anchoring, HD flat magnifier icon, replicated toolbar options menu, persistent options/history/favorites, automatic fallback to direct Media Library search when `foo_quicksearch` is not installed) and theme-drawn **Playlist Switcher** (follows 4K scaling, unified Tracklist styling for playing/active/hover rows, drag-to-reorder, drag-and-drop tracks, Autoplaylist badges, and full context menu — no native panel required).
 
 ### Requirements (All 64-bit x64)
 

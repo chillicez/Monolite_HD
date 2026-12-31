@@ -54,6 +54,14 @@ const QuickSearch = {
     selEnd: 0,
     caretVisible: true,
     _caretTimer: null,
+    _lastImeTime: 0,
+    _lastCharTime: 0,
+    _enterTimer: null,
+    // IME composition preview (on_ime_start / on_ime_update / on_ime_end)
+    imeActive: false,
+    imeText: "",
+    imeCursor: 0,
+    _imePosKey: "",
 
     // Menu command IDs (radio groups must stay contiguous)
     ID_SEARCH: 1,
@@ -444,6 +452,11 @@ const QuickSearch = {
         if (!this.editing) {
             this.editing = true;
             this.editText = st.lastQuery || "";
+            this.imeActive = false;
+            this.imeText = "";
+            this.imeCursor = 0;
+            this._imePosKey = "";
+            try { window.DlgCode = 0x0084; } catch (e) {} // DLGC_WANTALLKEYS | DLGC_WANTCHARS
         }
         if (selectAll) {
             this.selStart = 0;
@@ -461,7 +474,16 @@ const QuickSearch = {
     blur() {
         if (!this.editing) return;
         this.editing = false;
+        this.imeActive = false;
+        this.imeText = "";
+        this.imeCursor = 0;
+        this._imePosKey = "";
         this._stopCaretBlink();
+        if (this._enterTimer !== null) {
+            clearTimeout(this._enterTimer);
+            this._enterTimer = null;
+        }
+        try { window.DlgCode = 0; } catch (e) {}
         this.selStart = 0;
         this.selEnd = 0;
         this._refreshRow();
@@ -470,6 +492,9 @@ const QuickSearch = {
     clearQuery() {
         const st = this.load();
         this.editText = "";
+        this.imeActive = false;
+        this.imeText = "";
+        this.imeCursor = 0;
         this.caretPos = 0;
         this.selStart = 0;
         this.selEnd = 0;
@@ -502,6 +527,17 @@ const QuickSearch = {
         if (!this.editing) return false;
         if (code < 32 || code === 127) return true;
         if (utils.IsKeyPressed(VK_CONTROL)) return true;
+        this._lastCharTime = Date.now();
+        // Committed characters mean the IME composition has produced output
+        if (this.imeActive || this.imeText) {
+            this.imeActive = false;
+            this.imeText = "";
+            this.imeCursor = 0;
+        }
+        if (this._enterTimer !== null) {
+            clearTimeout(this._enterTimer);
+            this._enterTimer = null;
+        }
         const ch = String.fromCharCode(code);
         this._replaceSelection(ch);
         this._resetCaretBlink();
@@ -509,19 +545,94 @@ const QuickSearch = {
         return true;
     },
 
+    // --- IME composition (Google Japanese Input, Microsoft IME, Sogou, ...) ---
+    onImeStart() {
+        if (!this.editing) return;
+        this.imeActive = true;
+        this.imeText = "";
+        this.imeCursor = 0;
+        this._lastImeTime = Date.now();
+        this._resetCaretBlink();
+        this._refreshRow();
+    },
+
+    onImeUpdate(text, cursor) {
+        if (!this.editing) return;
+        const t = text == null ? "" : String(text);
+        this.imeActive = true;
+        this.imeText = t;
+        const c = (typeof cursor === "number" && cursor >= 0) ? cursor : t.length;
+        this.imeCursor = Math.max(0, Math.min(t.length, c));
+        this._lastImeTime = Date.now();
+        this._resetCaretBlink();
+        this._refreshRow();
+    },
+
+    onImeEnd() {
+        if (!this.imeActive && !this.imeText) return;
+        this.imeActive = false;
+        this.imeText = "";
+        this.imeCursor = 0;
+        this._lastImeTime = Date.now();
+        this._refreshRow();
+    },
+
+    // Where the composition preview is inserted (start of selection, else caret)
+    imeInsertPos() {
+        if (this._hasSelection()) return this._selBounds()[0];
+        return this.caretPos;
+    },
+
+    // Tell the IME where the insertion point is so candidate/composition UI
+    // appears next to the search box (panel client pixels).
+    syncImePosition(x, y) {
+        const key = (this.editing ? "1" : "0") + "," + Math.round(x) + "," + Math.round(y);
+        if (key === this._imePosKey) return;
+        this._imePosKey = key;
+        try {
+            if (typeof window.SetImePosition === "function") {
+                window.SetImePosition(Math.round(x), Math.round(y));
+            }
+        } catch (e) {}
+    },
+
     onKeyDown(vkey) {
         if (!this.editing) return false;
+        if (vkey === 229) { // VK_PROCESSKEY: IME is composing/committing
+            this._lastImeTime = Date.now();
+            return true;
+        }
+        if (this.imeActive) { // composition in progress: IME owns all keys (Enter, Backspace, arrows...)
+            this._lastImeTime = Date.now();
+            return true;
+        }
         const ctrl = utils.IsKeyPressed(VK_CONTROL);
         const shift = utils.IsKeyPressed(VK_SHIFT);
 
         if (vkey === VK_RETURN) {
-            const q = this.editText.trim();
-            this.blur();
-            if (q) {
-                this.run(q);
-            } else {
-                this.clearQuery();
+            const commitSearch = () => {
+                this._enterTimer = null;
+                if (!this.editing) return;
+                const q = this.editText.trim();
+                this.blur();
+                if (q) {
+                    this.run(q);
+                } else {
+                    this.clearQuery();
+                }
+            };
+            // If IME was recently active, defer Enter briefly so WM_CHAR commit is not dropped by blur()
+            if (Date.now() - this._lastImeTime < 500) {
+                if (this._enterTimer !== null) clearTimeout(this._enterTimer);
+                const tBefore = this._lastCharTime;
+                this._enterTimer = setTimeout(() => {
+                    this._enterTimer = null;
+                    if (this._lastCharTime > tBefore) return; // Enter committed IME text; keep editing
+                    commitSearch();
+                }, 40);
+                return true;
             }
+            commitSearch();
             return true;
         }
         if (vkey === VK_ESCAPE) {
