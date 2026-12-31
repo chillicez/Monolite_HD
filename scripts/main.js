@@ -183,7 +183,7 @@ const Shell = {
 
         this.topH = S(30);
         this.botH = S(36);
-        this.sideW = Math.min(Math.max(S(150), Math.round(this.ww * 0.30)), S(280));
+        this.sideW = Math.min(Math.max(S(176), Math.round(this.ww * 0.30) + S(26)), S(306));
 
         const contentY = this.topH;
         const contentH = Math.max(0, this.wh - this.topH - this.botH);

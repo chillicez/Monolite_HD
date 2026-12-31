@@ -189,7 +189,7 @@ const PlaylistSwitcher = {
             const name = plman.GetPlaylistName(i);
             const textW = Math.max(S(20), this.x + rowW - textX - badgeReserve);
             const textCol = isPlay ? COL.playText : (isAct ? COL.selText : COL.rowText);
-            gr.GdiDrawText(name, (isPlay || isAct) ? fBold : fNorm, textCol, textX, ry, textW, this.rowH, DT_LV);
+            gr.GdiDrawText(name, fNorm, textCol, textX, ry, textW, this.rowH, DT_LV);
         }
 
         // Drag-to-reorder insertion line
