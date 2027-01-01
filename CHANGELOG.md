@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.2] - 2027-01-02
+- **Tracklist 分组头流派点击检索**：
+  - 分组头 `genre` 字段支持鼠标悬停手型光标与深色下划线，点击后自动检索媒体库生成并切换到 `Genre: <genre>` 播放列表（已存在时直接切换，曲目按专辑/碟号/音轨号排序）。
+  - `library.js` 的 `Send to Playlist ▸` 菜单同步排除 `Genre: ...` 自动生成列表。
+- **项目与脚本命名统一更正**：
+  - 仓库正式更名为 `Monolite_HD`，并将 `README.md` 及全部 JS 脚本中的 `moon_lite` / `moonlite` 统一更正为 `mono_lite` / `monolite`。
+
 ## [1.7.1] - 2027-01-01
 - **Quick Search & Library 内嵌输入框与快捷键冲突修复**：
   - 接入 JSplitter `window.SetShortcutFilter(true, false, false)`，在 Quick Search 与 Library 筛选框聚焦输入期间屏蔽播放器快捷键，彻底解决输入空格误触发播放/暂停的问题（失焦或脚本重载时自动恢复）。
