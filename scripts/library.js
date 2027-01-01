@@ -393,7 +393,7 @@ const LibraryView = {
             if (low === "library" || low === "library viewer selection") return true;
             if (/^#quicksearch(\s*\[.*\])?$/i.test(name) || low === "quick search" || low === "search results" || low === "filter results") return true;
             if (/^(search(\s*[:\[\(]|$)|quicksearch:\s*)/i.test(name)) return true;
-            if (/^artist:\s*/i.test(name)) return true;
+            if (/^(artist|genre):\s*/i.test(name)) return true;
         } catch (e) {
             return true;
         }

@@ -36,6 +36,7 @@ const TracklistView = {
     _lastPlayingGroupKey: "",
     hoverVRow: -1,
     hoverArtistRow: -1,
+    hoverGenreRow: -1,
     dragScroll: false,
     dragScrollStartY: 0,
     dragScrollInitY: 0,
@@ -132,6 +133,9 @@ const TracklistView = {
             const grp = this.groups[i];
             grp._artistW = undefined;
             grp._artistRect = null;
+            grp._genrePrefixW = undefined;
+            grp._genreW = undefined;
+            grp._genreRect = null;
             grp._titleW = undefined;
             grp._titleRect = null;
             for (let t = 0; t < grp.tracks.length; t++) {
@@ -623,7 +627,8 @@ const TracklistView = {
             if (vr.type === "group") {
                 const groupPlaying = playingPlIndex >= vr.group.startPlIndex && playingPlIndex <= vr.group.endPlIndex;
                 const isArtistHover = isHover && (i === this.hoverArtistRow);
-                this._paintGroupHeader(gr, vr.group, this.x, screenY, innerW, vr.h, groupPlaying, isHover, isArtistHover);
+                const isGenreHover = isHover && (i === this.hoverGenreRow);
+                this._paintGroupHeader(gr, vr.group, this.x, screenY, innerW, vr.h, groupPlaying, isHover, isArtistHover, isGenreHover);
             } else if (vr.type === "disc") {
                 this._paintDiscHeader(gr, vr, this.x, screenY, innerW, vr.h, isHover);
             } else {
@@ -767,7 +772,60 @@ const TracklistView = {
         } catch (e) {}
     },
 
-    _paintGroupHeader(gr, grp, x, y, w, h, isPlayingGroup, isHover, isArtistHover) {
+    _isClickableGenre(name) {
+        const s = (name || "").trim();
+        return !!s && s !== "?" && s.toLowerCase() !== "unknown genre";
+    },
+
+    _hitTestGenre(vrowIdx, x, y) {
+        if (vrowIdx < 0 || vrowIdx >= this.vrows.length) return false;
+        const vr = this.vrows[vrowIdx];
+        if (vr.type !== "group" || !vr.group._genreRect) return false;
+        const r = vr.group._genreRect;
+        return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    },
+
+    _openGenrePlaylist(grp) {
+        if (!grp || !this._isClickableGenre(grp.genre)) return;
+        const targetGenre = grp.genre.trim();
+        const low = targetGenre.toLowerCase();
+
+        // 1. If a playlist for this genre already exists, switch to it directly
+        for (let i = 0; i < plman.PlaylistCount; i++) {
+            const pName = (plman.GetPlaylistName(i) || "").trim().toLowerCase();
+            if (pName === `genre: ${low}` || pName === low) {
+                plman.ActivePlaylist = i;
+                return;
+            }
+        }
+
+        // 2. Query Media Library, sort for clean album/disc/track grouping, create & activate playlist
+        const safe = targetGenre.replace(/"/g, '\\"');
+        try {
+            const lib = fb.GetLibraryItems();
+            let items = null;
+            try {
+                items = fb.GetQueryItems(lib, `%genre% IS "${safe}"`);
+            } catch (e) {}
+            if (!items || items.Count === 0) {
+                try {
+                    items = fb.GetQueryItems(lib, `%genre% HAS "${safe}"`);
+                } catch (e) {}
+            }
+            if (!items || items.Count === 0) return;
+
+            const tfSort = fb.TitleFormat("%album artist% | %date% | %album% | $num(%discnumber%,3) | $num(%tracknumber%,3) | %title%");
+            items.OrderByFormat(tfSort, 1);
+
+            const plName = `Genre: ${targetGenre}`;
+            const plIdx = plman.FindOrCreatePlaylist(plName, false);
+            plman.ClearPlaylist(plIdx);
+            plman.InsertPlaylistItems(plIdx, 0, items, false);
+            plman.ActivePlaylist = plIdx;
+        } catch (e) {}
+    },
+
+    _paintGroupHeader(gr, grp, x, y, w, h, isPlayingGroup, isHover, isArtistHover, isGenreHover) {
         // MonoLite silver album group card + bottom bevel gradient
         gr.FillSolidRect(x, y, w, h, COL.grpBgTop);
         const gradH = S(14);
@@ -854,6 +912,24 @@ const TracklistView = {
             grp._artistRect = null;
         }
 
+        const genrePrefix = `${grp.albumArtist}  (`;
+        if (this._isClickableGenre(grp.genre)) {
+            if (grp._genrePrefixW === undefined) grp._genrePrefixW = gr.CalcTextWidth(genrePrefix, fSub);
+            if (grp._genreW === undefined) grp._genreW = gr.CalcTextWidth(grp.genre, fSub);
+            if (grp._genrePrefixW < textMaxW) {
+                grp._genreRect = {
+                    x: textX + grp._genrePrefixW,
+                    y: subY,
+                    w: Math.min(grp._genreW, textMaxW - grp._genrePrefixW),
+                    h: S(22)
+                };
+            } else {
+                grp._genreRect = null;
+            }
+        } else {
+            grp._genreRect = null;
+        }
+
         gr.GdiDrawText(titleStr, fTitle, COL.white, textX, titleY + 1, textMaxW, S(26), DT_LV);
         gr.GdiDrawText(titleStr, fTitle, COL.grpTitle, textX, titleY, textMaxW, S(26), DT_LV);
 
@@ -866,6 +942,27 @@ const TracklistView = {
                 const remW = textMaxW - grp._artistW;
                 gr.GdiDrawText(metaStr, fSub, COL.white, textX + grp._artistW, subY + 1, remW, S(22), DT_LV);
                 gr.GdiDrawText(metaStr, fSub, COL.grpSub, textX + grp._artistW, subY, remW, S(22), DT_LV);
+            }
+        } else if (isGenreHover && grp._genreRect) {
+            const fSubUl = Fonts.get(12, 4);
+            const preW = Math.min(grp._genrePrefixW, textMaxW);
+            gr.GdiDrawText(genrePrefix, fSub, COL.white, textX, subY + 1, preW, S(22), DT_LV);
+            gr.GdiDrawText(genrePrefix, fSub, COL.grpSub, textX, subY, preW, S(22), DT_LV);
+
+            const gx = textX + grp._genrePrefixW;
+            const remAfterPre = textMaxW - grp._genrePrefixW;
+            if (remAfterPre > 0) {
+                const gw = Math.min(grp._genreW + S(2), remAfterPre);
+                gr.GdiDrawText(grp.genre, fSubUl, COL.white, gx, subY + 1, gw, S(22), DT_LV);
+                gr.GdiDrawText(grp.genre, fSubUl, COL.grpTitle, gx, subY, gw, S(22), DT_LV);
+
+                const afterGenre = subStr.slice(genrePrefix.length + grp.genre.length);
+                const remAfterGenre = remAfterPre - grp._genreW;
+                if (afterGenre && remAfterGenre > 0) {
+                    const ax = gx + grp._genreW;
+                    gr.GdiDrawText(afterGenre, fSub, COL.white, ax, subY + 1, remAfterGenre, S(22), DT_LV);
+                    gr.GdiDrawText(afterGenre, fSub, COL.grpSub, ax, subY, remAfterGenre, S(22), DT_LV);
+                }
             }
         } else {
             gr.GdiDrawText(subStr, fSub, COL.white, textX, subY + 1, textMaxW, S(22), DT_LV);
@@ -1254,21 +1351,25 @@ const TracklistView = {
         }
         if (overScroll) {
             this._setTrackTip("");
-            if (this.hoverArtistRow !== -1) {
+            if (this.hoverArtistRow !== -1 || this.hoverGenreRow !== -1) {
                 const prevA = this.hoverArtistRow;
+                const prevG = this.hoverGenreRow;
                 this.hoverArtistRow = -1;
+                this.hoverGenreRow = -1;
                 this._repaintVRow(prevA);
+                if (prevG !== prevA) this._repaintVRow(prevG);
             }
             return;
         }
 
         const idx = this._findRowAtY(y - this.y + this.scrollY);
         const newArtistRow = this._hitTestArtist(idx, x, y) ? idx : -1;
-        if (newArtistRow !== -1) {
+        const newGenreRow = (newArtistRow === -1 && this._hitTestGenre(idx, x, y)) ? idx : -1;
+        if (newArtistRow !== -1 || newGenreRow !== -1) {
             window.SetCursor(IDC_HAND);
         }
         let tipText = "";
-        if (!this.scrollTimer && newArtistRow === -1) {
+        if (!this.scrollTimer && newArtistRow === -1 && newGenreRow === -1) {
             tipText = this._hitTestRatingStar(idx, x);
             if (!tipText) {
                 const truncVr = this._hitTestTruncatedTitle(idx, x);
@@ -1277,28 +1378,34 @@ const TracklistView = {
             }
         }
         this._setTrackTip(tipText);
-        if (idx !== this.hoverVRow || newArtistRow !== this.hoverArtistRow) {
+        if (idx !== this.hoverVRow || newArtistRow !== this.hoverArtistRow || newGenreRow !== this.hoverGenreRow) {
             const prev = this.hoverVRow;
             const prevA = this.hoverArtistRow;
+            const prevG = this.hoverGenreRow;
             this.hoverVRow = idx;
             this.hoverArtistRow = newArtistRow;
+            this.hoverGenreRow = newGenreRow;
             this._repaintVRow(prev);
             if (prevA !== prev) this._repaintVRow(prevA);
+            if (prevG !== prev && prevG !== prevA) this._repaintVRow(prevG);
             this._repaintVRow(idx);
         }
     },
 
     onMouseLeave() {
         this._setTrackTip("");
-        if (this.hoverVRow !== -1 || this.hoverArtistRow !== -1 || this.scrollHover) {
+        if (this.hoverVRow !== -1 || this.hoverArtistRow !== -1 || this.hoverGenreRow !== -1 || this.scrollHover) {
             const prev = this.hoverVRow;
             const prevA = this.hoverArtistRow;
+            const prevG = this.hoverGenreRow;
             this.hoverVRow = -1;
             this.hoverArtistRow = -1;
+            this.hoverGenreRow = -1;
             const hadScrollHover = this.scrollHover;
             this.scrollHover = false;
             this._repaintVRow(prev);
             if (prevA !== prev) this._repaintVRow(prevA);
+            if (prevG !== prev && prevG !== prevA) this._repaintVRow(prevG);
             if (hadScrollHover) {
                 window.RepaintRect(this.x + this.w - this.scrollW - 2, this.y, this.scrollW + 2, this.h);
             }
@@ -1340,9 +1447,13 @@ const TracklistView = {
         const shift = (mask & MK_SHIFT) !== 0;
 
         if (vr.type === "group") {
-            // Clicking artist link triggers foo_quicksearch for same artist
+            // Clicking artist or genre link generates/switches to the corresponding Library playlist
             if (this._hitTestArtist(rIdx, x, y)) {
                 this._openArtistPlaylist(vr.group);
+                return;
+            }
+            if (this._hitTestGenre(rIdx, x, y)) {
+                this._openGenrePlaylist(vr.group);
                 return;
             }
             // Clicking right badge toggles group collapse; clicking main header selects entire album
