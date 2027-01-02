@@ -36,6 +36,7 @@ const MOON_ROOT = resolveMonoLiteRoot();
 
 include(MOON_ROOT + "scripts\\common.js");
 include(MOON_ROOT + "scripts\\window.js");
+include(MOON_ROOT + "scripts\\waveform.js");
 include(MOON_ROOT + "scripts\\cover.js");
 include(MOON_ROOT + "scripts\\tracklist.js");
 const BioParsers = {};
@@ -96,6 +97,9 @@ const Shell = {
     },
     _childPanelCache: {},
     _metadbTimer: null,
+    _warmTimer: null,
+    _plRebuildTimer: null,
+    _libRefreshTimer: null,
 
     initTooltip() {
         try {
@@ -124,15 +128,43 @@ const Shell = {
         BiographyView.init(MOON_ROOT);
         LibraryView.init();
         PlaylistSwitcher.init();
+        CoverWaveform.init();
         CoverView.updateTrack();
+        CoverWaveform.syncPlayTimer();
         this.lockAllChildPanels();
         // Warm up the Cover tab's pre-scaled layers in the background so the first
         // switch to Cover is instant (no resize hitch / black gap).
         if (typeof window.SetTimeout === "function") {
-            window.SetTimeout(() => {
+            this._warmTimer = window.SetTimeout(() => {
+                this._warmTimer = null;
                 try { CoverView.updateTrack(); CoverView.prepare(); } catch (e) {}
             }, 1500);
         }
+    },
+
+    schedulePlaylistRebuild() {
+        if (this._plRebuildTimer !== null) clearTimeout(this._plRebuildTimer);
+        this._plRebuildTimer = setTimeout(() => {
+            this._plRebuildTimer = null;
+            if (this.activeTab === "tracklist") {
+                TracklistView.rebuild(false);
+                window.Repaint();
+            } else {
+                TracklistView.markDirty();
+            }
+        }, 150);
+    },
+
+    scheduleLibraryRefresh() {
+        LibraryView.invalidate();
+        if (this._libRefreshTimer !== null) clearTimeout(this._libRefreshTimer);
+        this._libRefreshTimer = setTimeout(() => {
+            this._libRefreshTimer = null;
+            if (this.activeTab === "library" && !this.findChildPanel("library")) {
+                LibraryView.ensureLoaded();
+                window.Repaint();
+            }
+        }, 250);
     },
 
     onWindowGuardUpdated() {
@@ -562,11 +594,16 @@ const Shell = {
     switchTab(tab) {
         if (this.activeTab === tab) return;
         if (this.activeTab === "library") LibraryView.blurFilter();
+        if (this.activeTab === "cover") CoverView.onMouseLeave();
         this.activeTab = tab;
         window.SetProperty("MonoLite.ActiveTab", tab);
         // Pre-scale Cover layers BEFORE native child panels (ESLyric etc.) are hidden,
         // so the first Cover paint is a 1:1 blit and never exposes the black host gap.
-        if (tab === "cover") CoverView.prepare();
+        if (tab === "cover") {
+            CoverWaveform.request(CoverView.metadb);
+            CoverView.prepare();
+        }
+        CoverWaveform.syncPlayTimer();
         this.syncChildPanels();
         if (tab === "tracklist" && TracklistView._dirty) TracklistView.rebuild(false);
         if (tab === "bio") BiographyView.ensureLoaded();
@@ -786,7 +823,16 @@ const Shell = {
                 this.dragVol = false;
                 this._setTip("");
             }
+            if (CoverWaveform._dragging) {
+                CoverWaveform._dragging = false;
+                this._setTip("");
+                CoverWaveform.repaintNow();
+            }
             if (this.downId) this.downId = null;
+        }
+        if (CoverWaveform._dragging) {
+            CoverView.onMouseMove(x, y, mask);
+            return;
         }
         if (BiographyView.dragScroll) {
             BiographyView.onMouseMove(x, y, mask);
@@ -902,12 +948,17 @@ const Shell = {
                 TracklistView.onMouseMove(x, y, mask);
                 return;
             }
+            if (this.activeTab === "cover") {
+                if (!CoverView.onMouseMove(x, y, mask)) this._setTip("");
+                return;
+            }
             this._setTip("");
             if (this.activeTab === "bio" && !this.findChildPanel("bio")) BiographyView.onMouseMove(x, y, mask);
             else if (this.activeTab === "library" && !this.findChildPanel("library")) LibraryView.onMouseMove(x, y, mask);
             return;
         }
 
+        if (this.activeTab === "cover") CoverView.onMouseLeave();
         this._setTip("");
     },
 
@@ -974,6 +1025,7 @@ const Shell = {
         // Content Views
         if (this._inRect(x, y, this.viewport)) {
             if (this.activeTab === "tracklist") TracklistView.onMouseLDown(x, y, mask);
+            else if (this.activeTab === "cover") CoverView.onMouseLDown(x, y, mask);
             else if (this.activeTab === "bio" && !this.findChildPanel("bio")) BiographyView.onMouseLDown(x, y, mask);
             else if (this.activeTab === "library" && !this.findChildPanel("library")) LibraryView.onMouseLDown(x, y, mask);
         }
@@ -986,6 +1038,10 @@ const Shell = {
         }
         if (BiographyView.dragScroll) {
             BiographyView.onMouseLUp(x, y, mask);
+            return;
+        }
+        if (CoverWaveform._dragging) {
+            CoverView.onMouseLUp(x, y, mask);
             return;
         }
         if (this.dragSeek) {
@@ -1117,9 +1173,47 @@ const Shell = {
         menu.AppendMenuItem(MF_STRING, 4, "Artist Photo");
         const map = [AlbumArtId.front, AlbumArtId.back, AlbumArtId.disc, AlbumArtId.artist];
         menu.CheckMenuRadioItem(1, 4, map.indexOf(CoverView.artId) + 1);
+
+        menu.AppendMenuSeparator();
+        const subWave = window.CreatePopupMenu();
+        const modes = [
+            { id: 10, key: "B", label: "Sparse Ticks" },
+            { id: 11, key: "C", label: "Bottom Seam Ripple" },
+            { id: 12, key: "off", label: "Off" }
+        ];
+        const flagWave = CoverWaveform.supported ? MF_STRING : MF_GRAYED;
+        for (let i = 0; i < modes.length; i++) {
+            subWave.AppendMenuItem(flagWave, modes[i].id, modes[i].label);
+        }
+        const curModeIdx = modes.findIndex((m) => m.key === CoverWaveform.mode);
+        if (curModeIdx >= 0) {
+            subWave.CheckMenuRadioItem(10, 12, modes[curModeIdx].id);
+        }
+
+        subWave.AppendMenuSeparator();
+        subWave.AppendMenuItem(flagWave, 20, "Accent: Slate");
+        subWave.AppendMenuItem(flagWave, 21, "Accent: Olive");
+        subWave.CheckMenuRadioItem(20, 21, CoverWaveform.accent === "olive" ? 21 : 20);
+
+        subWave.AppendMenuSeparator();
+        subWave.AppendMenuItem(flagWave, 30, "Clear Waveform Cache");
+        subWave.AppendTo(menu, MF_STRING, "Waveform Progress");
+
         const ret = menu.TrackPopupMenu(x, y);
         if (ret >= 1 && ret <= 4) {
             CoverView.artId = map[ret - 1];
+            CoverView.prepare();
+            window.Repaint();
+        } else if (ret >= 10 && ret <= 12) {
+            CoverWaveform.setMode(modes[ret - 10].key);
+            CoverView.prepare();
+            window.Repaint();
+        } else if (ret === 20 || ret === 21) {
+            CoverWaveform.setAccent(ret === 21 ? "olive" : "slate");
+            CoverView.prepare();
+            window.Repaint();
+        } else if (ret === 30) {
+            CoverWaveform.clearCache();
             CoverView.prepare();
             window.Repaint();
         }
@@ -1256,6 +1350,7 @@ function on_mouse_leave() {
     PlaylistSwitcher.onMouseLeave();
     TracklistView.onMouseLeave();
     BiographyView.onMouseLeave();
+    CoverView.onMouseLeave();
 }
 
 function on_mouse_lbtn_down(x, y, mask) {
@@ -1333,7 +1428,7 @@ function on_key_down(vkey) {
         return true;
     }
     if (Shell.activeTab === "tracklist") {
-        TracklistView.onKeyDown(vkey);
+        return TracklistView.onKeyDown(vkey);
     } else if (Shell.activeTab === "bio" && !Shell.findChildPanel("bio")) {
         BiographyView.onKeyDown(vkey);
     } else if (Shell.activeTab === "library" && !Shell.findChildPanel("library")) {
@@ -1345,6 +1440,7 @@ function on_playback_new_track(metadb) {
     ArtCache.invalidateFolder(metadb);
     CoverView.invalidateArt();
     CoverView.updateTrack(metadb);
+    CoverWaveform.syncPlayTimer();
     TracklistView.onPlaybackNewTrack(metadb);
     if (Shell.activeTab === "bio" && !Shell.findChildPanel("bio")) {
         BiographyView.onTrackChanged(metadb);
@@ -1356,14 +1452,17 @@ function on_playback_new_track(metadb) {
 
 function on_playback_stop(reason) {
     CoverView.updateTrack(null);
+    CoverWaveform.syncPlayTimer();
     TracklistView.onPlaybackStop();
     window.Repaint();
 }
 
 function on_playback_pause(state) {
     if (state) TracklistView._stopMarquee();
+    CoverWaveform.syncPlayTimer();
     window.RepaintRect(0, Shell.wh - Shell.botH, Shell.ww, Shell.botH);
     if (Shell.activeTab === "tracklist") window.RepaintRect(Shell.viewport.x, Shell.viewport.y, Shell.viewport.w, Shell.viewport.h);
+    if (Shell.activeTab === "cover") CoverWaveform.repaintNow();
 }
 
 function on_playback_time(time) {
@@ -1372,6 +1471,9 @@ function on_playback_time(time) {
     }
     if (Shell.activeTab === "tracklist") {
         TracklistView.repaintPlayingTime();
+    }
+    if (Shell.activeTab === "cover") {
+        CoverWaveform.repaintNow();
     }
     if (time >= 10 && BiographyView._hasPending && !Shell.findChildPanel("bio")) {
         BiographyView.preloadPending();
@@ -1382,6 +1484,9 @@ function on_playback_seek(time) {
     window.RepaintRect(0, Shell.wh - Shell.botH, Shell.ww, Shell.botH);
     if (Shell.activeTab === "tracklist") {
         TracklistView.repaintPlayingTime();
+    }
+    if (Shell.activeTab === "cover") {
+        CoverWaveform.repaintNow();
     }
 }
 
@@ -1425,22 +1530,19 @@ function on_playlists_changed() {
 
 function on_playlist_items_added(playlistIndex) {
     if (playlistIndex === plman.ActivePlaylist) {
-        TracklistView.rebuild(false);
-        window.Repaint();
+        Shell.schedulePlaylistRebuild();
     }
 }
 
 function on_playlist_items_removed(playlistIndex, new_count) {
     if (playlistIndex === plman.ActivePlaylist) {
-        TracklistView.rebuild(false);
-        window.Repaint();
+        Shell.schedulePlaylistRebuild();
     }
 }
 
 function on_playlist_items_reordered(playlistIndex) {
     if (playlistIndex === plman.ActivePlaylist) {
-        TracklistView.rebuild(false);
-        window.Repaint();
+        Shell.schedulePlaylistRebuild();
     }
 }
 
@@ -1478,15 +1580,15 @@ function on_metadb_changed(handle_list, fromhook) {
 }
 
 function on_library_items_added(handle_list) {
-    LibraryView.invalidate();
+    Shell.scheduleLibraryRefresh();
 }
 
 function on_library_items_removed(handle_list) {
-    LibraryView.invalidate();
+    Shell.scheduleLibraryRefresh();
 }
 
 function on_library_items_changed(handle_list) {
-    LibraryView.invalidate();
+    Shell.scheduleLibraryRefresh();
 }
 
 function on_get_album_art_done(metadb, art_id, image, image_path) {
@@ -1528,14 +1630,29 @@ function on_drag_drop(action, x, y, mask) {
 }
 
 function on_script_unload() {
-    QuickSearch._stopCaretBlink();
-    LibraryView._stopFilterCaretBlink();
+    try { QuickSearch.blur(); } catch (e) {}
+    try { LibraryView.blurFilter(); } catch (e) {}
+    try { window.DlgCode = 0; } catch (e) {}
     try { if (typeof window.SetShortcutFilter === "function") window.SetShortcutFilter(false); } catch (e) {}
+    if (Shell._warmTimer !== null) {
+        clearTimeout(Shell._warmTimer);
+        Shell._warmTimer = null;
+    }
     if (Shell._metadbTimer !== null) {
         clearTimeout(Shell._metadbTimer);
         Shell._metadbTimer = null;
     }
+    if (Shell._plRebuildTimer !== null) {
+        clearTimeout(Shell._plRebuildTimer);
+        Shell._plRebuildTimer = null;
+    }
+    if (Shell._libRefreshTimer !== null) {
+        clearTimeout(Shell._libRefreshTimer);
+        Shell._libRefreshTimer = null;
+    }
     WindowGuard.stop();
+    CoverView.dispose();
+    CoverWaveform.dispose();
     BiographyView.dispose();
     TracklistView._saveCollapsedState();
     TracklistView._stopScrollAnim();

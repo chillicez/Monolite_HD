@@ -38,6 +38,13 @@ const BiographyView = {
     _activeBioBody: "",
     _activeCacheTag: "",
     artistImg: null,
+    _imgRect: null,
+    _hoverImg: false,
+    _imgBadgeAlpha: 0,
+    _imgBadgeDelayTimer: null,
+    _imgBadgeFadeTimer: null,
+    _imgCandidates: [], // [{ tag, label, path, imgUrl }]
+    _imgIndex: 0,
     loading: false,
     _srcBtnRect: null,
     _mbBtnRect: null,
@@ -142,6 +149,7 @@ const BiographyView = {
     dispose() {
         this.disposed = true;
         this._loadToken++;
+        this._stopImgBadgeTimers();
     },
 
     setBounds(x, y, w, h) {
@@ -213,6 +221,12 @@ const BiographyView = {
         this._activeBioBody = "";
         this._activeCacheTag = "";
         this.artistImg = null;
+        this._imgRect = null;
+        this._hoverImg = false;
+        this._stopImgBadgeTimers();
+        this._imgBadgeAlpha = 0;
+        this._imgCandidates = [];
+        this._imgIndex = 0;
         this.scrollY = 0;
     },
 
@@ -568,6 +582,7 @@ const BiographyView = {
             this._activeBioBody = cached.bodyText || "";
             this._activeCacheTag = cached.cacheTag || "";
             this.artistImg = cached.image;
+            this._refreshImageCandidates(artist, this._activeCacheTag);
             this.loading = false;
             this._setParagraphs(this.bioText);
             this._repaintIfVisible();
@@ -695,6 +710,7 @@ const BiographyView = {
             sourceLabel: sourceMeta.sourceLabel || "",
             sourceUrl: sourceMeta.sourceUrl || ""
         };
+        if (sourceMeta.imgUrl) entry.imgUrl = sourceMeta.imgUrl;
         if (sourceMeta.bios && typeof sourceMeta.bios === "object" && Object.keys(sourceMeta.bios).length > 1) {
             entry.bios = sourceMeta.bios;
             if (sourceMeta.activeBioLang) entry.activeBioLang = sourceMeta.activeBioLang;
@@ -833,6 +849,7 @@ const BiographyView = {
             this._writeSourceMeta(ctx.artist, tag, {
                 sourceLabel: parsed.sourceLabel,
                 sourceUrl: parsed.sourceUrl || "",
+                imgUrl: parsed.imgUrl || "",
                 text: baseBody,
                 bios: Object.keys(bios).length > 1 ? bios : undefined,
                 activeBioLang: Object.keys(bios).length > 1 ? activeBioLang : undefined
@@ -933,6 +950,7 @@ const BiographyView = {
         this.activeBioLang = activeBioLang || "";
         this.bioMetaHeader = metaHeader || "";
         this.artistImg = image || null;
+        this._refreshImageCandidates(this.currentArtist, this._activeCacheTag);
         this.loading = false;
         this._setParagraphs(this.bioText);
         this._repaintIfVisible();
@@ -953,7 +971,18 @@ const BiographyView = {
     _PARSER_TAGS: ["wikipedia_zh", "wikipedia_ja", "wikipedia_en"],
 
     _sanitizeFilename(name) {
-        return name.replace(/[\\\/:*?"<>|]/g, "_").trim();
+        let s = String(name || "").replace(/[\\\/:*?"<>|]/g, "_").trim();
+        // Strip trailing dots/spaces (invalid on Windows)
+        s = s.replace(/[. ]+$/g, "");
+        if (!s) return "_";
+        // Avoid Windows reserved device names
+        if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(s)) {
+            s = "_" + s;
+        }
+        if (s.length > 100) {
+            s = s.slice(0, 100).replace(/[. ]+$/g, "") || "_";
+        }
+        return s;
     },
 
     _getArtistFirstFolder(safeArtist) {
@@ -992,6 +1021,203 @@ const BiographyView = {
             .replace(/Last\.fm.{0,80}$/i, "")
             .replace(/\n{3,}/g, "\n\n")
             .trim();
+    },
+
+    // --- Local cached artist image gallery (click portrait to cycle) -------
+    _tagDisplayLabel(tag, agg) {
+        const t = String(tag || "").toLowerCase();
+        if (agg && agg.sources && agg.sources[t] && agg.sources[t].sourceLabel) {
+            return agg.sources[t].sourceLabel;
+        }
+        const map = {
+            wikipedia_zh: "Wikipedia (ZH)",
+            wikipedia_ja: "Wikipedia (JA)",
+            wikipedia_en: "Wikipedia (EN)",
+            theaudiodb: "TheAudioDB",
+            lastfm: "Last.fm",
+            netease: "NetEase",
+            bgmtv: "BGM.tv",
+            discogs: "Discogs",
+            nicopedia: "Nicopedia",
+            wilb: "Local Cache"
+        };
+        return map[t] || (tag || "Image");
+    },
+
+    _refreshImageCandidates(artist, preferredTag = "") {
+        this._imgCandidates = [];
+        this._imgIndex = 0;
+        if (!artist) return;
+
+        const safe = this._sanitizeFilename(artist);
+        if (!safe) return;
+        const agg = this._readArtistAggMeta(artist);
+        const pref = String(preferredTag || "").toLowerCase();
+        const exts = [".jpg", ".jpeg", ".png", ".webp"];
+        const seenPaths = new Set();
+        const found = [];
+
+        const pushCandidate = (tag, filePath) => {
+            if (!filePath) return;
+            const norm = filePath.toLowerCase();
+            if (seenPaths.has(norm)) return;
+            if (!utils.IsFile(filePath)) return;
+            seenPaths.add(norm);
+            const t = String(tag || "").toLowerCase();
+            const srcMeta = (agg && agg.sources && agg.sources[t]) ? agg.sources[t] : null;
+            found.push({
+                tag: t,
+                label: this._tagDisplayLabel(t, agg),
+                path: filePath,
+                imgUrl: (srcMeta && srcMeta.imgUrl) || ""
+            });
+        };
+
+        // 1) Scan artist cache directory (<safe>.<tag>.<ext>)
+        const artistDir = this._getArtistCacheDir(artist);
+        for (let i = 0; i < this._PARSER_TAGS.length; i++) {
+            const tag = this._PARSER_TAGS[i];
+            for (let e = 0; e < exts.length; e++) {
+                const p = `${artistDir}${safe}.${tag}${exts[e]}`;
+                if (utils.IsFile(p)) {
+                    pushCandidate(tag, p);
+                    break;
+                }
+            }
+        }
+        try {
+            if (typeof utils.IsDirectory === "function" && utils.IsDirectory(artistDir) && typeof utils.Glob === "function") {
+                const files = utils.Glob(artistDir + "*.*");
+                const prefix = `${safe.toLowerCase()}.`;
+                for (let i = 0; i < files.length; i++) {
+                    const f = files[i];
+                    if (!/\.(jpg|jpeg|png|webp)$/i.test(f)) continue;
+                    const base = f.replace(/^.*[\\\/]/, "");
+                    const lowBase = base.toLowerCase();
+                    let tag = "local";
+                    if (lowBase.startsWith(prefix)) {
+                        const rest = base.slice(prefix.length);
+                        const dot = rest.lastIndexOf(".");
+                        if (dot > 0) tag = rest.slice(0, dot).toLowerCase();
+                    }
+                    pushCandidate(tag, f);
+                }
+            }
+        } catch (err) {}
+
+        // 2) Legacy per-source subfolders (read-only)
+        const legacyRoots = [this.localCacheDir];
+        if (this.legacyCacheDir && this.legacyCacheDir !== this.localCacheDir) {
+            legacyRoots.push(this.legacyCacheDir);
+        }
+        for (let r = 0; r < legacyRoots.length; r++) {
+            const root = legacyRoots[r];
+            if (!root) continue;
+            for (let t = 0; t < this._PARSER_TAGS.length; t++) {
+                const tag = this._PARSER_TAGS[t];
+                const dir = `${root}${tag}\\`;
+                for (let e = 0; e < exts.length; e++) {
+                    const p = `${dir}${safe}${exts[e]}`;
+                    if (utils.IsFile(p)) {
+                        pushCandidate(tag, p);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 3) Read-only WilB cache folder
+        try {
+            const firstChar = safe.charAt(0).toLowerCase();
+            const wilbFolder = `${fb.ProfilePath}cache\\biography\\biography-cache\\art_img\\${firstChar}\\${safe}\\`;
+            if (typeof utils.IsDirectory === "function" && utils.IsDirectory(wilbFolder) && typeof utils.Glob === "function") {
+                const files = utils.Glob(wilbFolder + "*.*");
+                for (let i = 0; i < files.length; i++) {
+                    if (/\.(jpg|jpeg|png|webp)$/i.test(files[i])) {
+                        pushCandidate("wilb", files[i]);
+                    }
+                }
+            }
+        } catch (err) {}
+
+        // Keep preferred (current biography source) image at index 0
+        if (pref && found.length > 1) {
+            const idx = found.findIndex((c) => c.tag === pref);
+            if (idx > 0) {
+                const [item] = found.splice(idx, 1);
+                found.unshift(item);
+            }
+        }
+
+        this._imgCandidates = found;
+        this._imgIndex = 0;
+    },
+
+    _getCurrentImageCandidate() {
+        if (!this._imgCandidates || !this._imgCandidates.length) return null;
+        const idx = Math.max(0, Math.min(this._imgCandidates.length - 1, this._imgIndex));
+        return this._imgCandidates[idx] || null;
+    },
+
+    _stopImgBadgeTimers() {
+        if (this._imgBadgeDelayTimer !== null) {
+            clearTimeout(this._imgBadgeDelayTimer);
+            this._imgBadgeDelayTimer = null;
+        }
+        if (this._imgBadgeFadeTimer !== null) {
+            clearInterval(this._imgBadgeFadeTimer);
+            this._imgBadgeFadeTimer = null;
+        }
+    },
+
+    _showImgBadge() {
+        this._stopImgBadgeTimers();
+        this._imgBadgeAlpha = 1;
+    },
+
+    _scheduleImgBadgeFade() {
+        this._stopImgBadgeTimers();
+        if (this._imgBadgeAlpha <= 0) return;
+        this._imgBadgeDelayTimer = setTimeout(() => {
+            this._imgBadgeDelayTimer = null;
+            if (this.disposed || this._hoverImg) return;
+            this._imgBadgeFadeTimer = setInterval(() => {
+                if (this.disposed || this._hoverImg) {
+                    this._stopImgBadgeTimers();
+                    return;
+                }
+                this._imgBadgeAlpha = Math.max(0, this._imgBadgeAlpha - 0.08);
+                if (this._imgBadgeAlpha <= 0.001) {
+                    this._imgBadgeAlpha = 0;
+                    this._stopImgBadgeTimers();
+                }
+                if (this._imgRect) {
+                    window.RepaintRect(this._imgRect.x, this._imgRect.y, this._imgRect.w, this._imgRect.h);
+                } else {
+                    this._repaintIfVisible();
+                }
+            }, 25);
+        }, 1000);
+    },
+
+    _cycleArtistImage() {
+        if (!this._imgCandidates || this._imgCandidates.length <= 1) return;
+        const total = this._imgCandidates.length;
+        for (let step = 1; step <= total; step++) {
+            const nextIdx = (this._imgIndex + step) % total;
+            const cand = this._imgCandidates[nextIdx];
+            if (!cand || !utils.IsFile(cand.path)) continue;
+            try {
+                const im = gdi.Image(cand.path);
+                if (im && im.Width > 0 && im.Height > 0) {
+                    this._imgIndex = nextIdx;
+                    this.artistImg = im;
+                    this._showImgBadge();
+                    window.RepaintRect(this.x, this.y, this.w, this.h);
+                    return;
+                }
+            } catch (e) {}
+        }
     },
 
     _findFallbackArtistImage(artist, excludeTag = "") {
@@ -1484,8 +1710,8 @@ const BiographyView = {
             return this._findFallbackArtistImage(artist, tag);
         };
 
-        if (!this._isSafeHttpUrl(imgUrl) || typeof http === "undefined" || typeof http.DownloadAsync !== "function") {
-            return fallbackLocal();
+        if (!this._isSafeHttpUrl(imgUrl) || this._isRejectedUrl(artist, imgUrl) || typeof http === "undefined" || typeof http.DownloadAsync !== "function") {
+            return (imgUrl && this._isRejectedUrl(artist, imgUrl)) ? null : fallbackLocal();
         }
         try {
             let task = null;
@@ -1742,15 +1968,37 @@ const BiographyView = {
         this.totalContentH = imgBlockH + this.wrappedLines.length * lineH;
         this._clampScroll();
 
+        this._imgRect = null;
         if (imgLayout) {
             const imgY = bodyTop - Math.round(this.scrollY);
             const framePad = S(4);
             const fTop = Math.max(bodyTop, imgY - framePad);
             const fBot = Math.min(bodyBot, imgY + imgLayout.dh + framePad);
             if (fBot > fTop) {
-                gr.FillSolidRect(imgLayout.dx - framePad, fTop, imgLayout.dw + framePad * 2, fBot - fTop, COL.white);
+                const fx = imgLayout.dx - framePad;
+                const fw = imgLayout.dw + framePad * 2;
+                const fh = fBot - fTop;
+                this._imgRect = { x: fx, y: fTop, w: fw, h: fh };
+                gr.FillSolidRect(fx, fTop, fw, fh, COL.white);
                 this._drawVertClippedImg(gr, this.artistImg, imgLayout.dx, imgY, imgLayout.dw, imgLayout.dh, bodyTop, bodyBot);
-                gr.DrawRect(imgLayout.dx - framePad, fTop, imgLayout.dw + framePad * 2 - 1, fBot - fTop - 1, 1, COL.topBorder);
+                gr.DrawRect(fx, fTop, fw - 1, fh - 1, 1, COL.topBorder);
+
+                // Subtle source badge when multiple locally cached source images exist (fades out 1s after mouse leaves)
+                if (this._imgCandidates.length > 1 && this._imgBadgeAlpha > 0.01) {
+                    const cand = this._getCurrentImageCandidate();
+                    const tagText = `${(cand && cand.label) || "Image"}  ${this._imgIndex + 1}/${this._imgCandidates.length}`;
+                    const fTag = Fonts.get(10, 0);
+                    const tw = gr.CalcTextWidth(tagText, fTag) + S(12);
+                    const th = S(18);
+                    const bx = imgLayout.dx + imgLayout.dw - tw - S(5);
+                    const by = imgY + imgLayout.dh - th - S(5);
+                    if (by >= bodyTop && by + th <= bodyBot) {
+                        const bgAlpha = Math.round(185 * this._imgBadgeAlpha);
+                        const txtAlpha = Math.round(255 * this._imgBadgeAlpha);
+                        gr.FillRoundRect(bx, by, tw, th, S(3), S(3), RGBA(25, 25, 28, bgAlpha));
+                        gr.GdiDrawText(tagText, fTag, RGBA(255, 255, 255, txtAlpha), bx, by, tw, th, DT_CV);
+                    }
+                }
             }
         }
 
@@ -1822,12 +2070,24 @@ const BiographyView = {
             }
         }
 
-        if (newHoverBtn !== this._hoverBtn || newHoverLang !== this._hoverLang) {
+        const newHoverImg = !!(this._imgCandidates.length > 1 && this._inRect(x, y, this._imgRect));
+
+        if (newHoverBtn !== this._hoverBtn || newHoverLang !== this._hoverLang || newHoverImg !== this._hoverImg) {
+            const imgChanged = (newHoverImg !== this._hoverImg);
             this._hoverBtn = newHoverBtn;
             this._hoverLang = newHoverLang;
-            window.SetCursor((newHoverBtn || newHoverLang) ? IDC_HAND : IDC_ARROW);
-            window.RepaintRect(this.x, this.y, this.w, Math.max(S(110), this._bodyTop - this.y));
-        } else if (newHoverBtn || newHoverLang) {
+            this._hoverImg = newHoverImg;
+            if (imgChanged) {
+                if (newHoverImg) this._showImgBadge();
+                else this._scheduleImgBadgeFade();
+            }
+            window.SetCursor((newHoverBtn || newHoverLang || newHoverImg) ? IDC_HAND : IDC_ARROW);
+            if (imgChanged && this._imgRect) {
+                window.RepaintRect(this._imgRect.x, this._imgRect.y, this._imgRect.w, this._imgRect.h);
+            } else {
+                window.RepaintRect(this.x, this.y, this.w, Math.max(S(110), this._bodyTop - this.y));
+            }
+        } else if (newHoverBtn || newHoverLang || newHoverImg) {
             window.SetCursor(IDC_HAND);
         }
 
@@ -1841,10 +2101,16 @@ const BiographyView = {
     },
 
     onMouseLeave() {
-        if (this._hoverBtn || this._hoverLang) {
+        if (this._hoverBtn || this._hoverLang || this._hoverImg) {
+            const hadImg = this._hoverImg;
             this._hoverBtn = null;
             this._hoverLang = "";
+            this._hoverImg = false;
+            if (hadImg) this._scheduleImgBadgeFade();
             window.SetCursor(IDC_ARROW);
+            if (hadImg && this._imgRect) {
+                window.RepaintRect(this._imgRect.x, this._imgRect.y, this._imgRect.w, this._imgRect.h);
+            }
             window.RepaintRect(this.x, this.y, this.w, Math.max(S(110), this._bodyTop - this.y));
         }
         if (this.scrollHover) {
@@ -1872,6 +2138,12 @@ const BiographyView = {
                 this._switchBioLang(this._langBtnRects[i].code);
                 return;
             }
+        }
+        if (this._inRect(x, y, this._imgRect)) {
+            if (this._imgCandidates.length > 1) {
+                this._cycleArtistImage();
+            }
+            return;
         }
         if (this.totalContentH <= this._bodyH) return;
         const sb = this._getScrollbarGeom();
@@ -1945,7 +2217,46 @@ const BiographyView = {
         if (!artist) return;
         this._clearArtistImageFiles(artist);
         this.artistImg = null;
+        this._imgRect = null;
+        this._hoverImg = false;
+        this._stopImgBadgeTimers();
+        this._imgBadgeAlpha = 0;
+        this._imgCandidates = [];
+        this._imgIndex = 0;
         this.scrollY = 0;
+        window.Repaint();
+    },
+
+    _markCurrentImageIncorrect() {
+        const artist = this.currentArtist;
+        const cand = this._getCurrentImageCandidate();
+        if (!artist || !cand) return;
+
+        // Blacklist only this source's image URL (does not affect biography text or other sources' images)
+        if (cand.imgUrl) {
+            this._addRejectedUrl(artist, cand.imgUrl);
+        }
+        // Delete only this source's cached image file (never delete read-only WilB files)
+        if (cand.tag !== "wilb" && cand.path) {
+            this._deleteFileSafe(cand.path);
+        }
+
+        // Remove from current cycle list and display next available local image (or none)
+        this._imgCandidates.splice(this._imgIndex, 1);
+        if (this._imgCandidates.length > 0) {
+            if (this._imgIndex >= this._imgCandidates.length) this._imgIndex = 0;
+            const next = this._getCurrentImageCandidate();
+            let nextImg = null;
+            if (next && utils.IsFile(next.path)) {
+                try { nextImg = gdi.Image(next.path); } catch (e) {}
+            }
+            this.artistImg = (nextImg && nextImg.Width > 0) ? nextImg : null;
+        } else {
+            this.artistImg = null;
+            this._imgRect = null;
+            this._hoverImg = false;
+            this._imgIndex = 0;
+        }
         window.Repaint();
     },
 
@@ -1981,6 +2292,12 @@ const BiographyView = {
         this._clearArtistImageFiles(artist);
         this.loading = false;
         this.artistImg = null;
+        this._imgRect = null;
+        this._hoverImg = false;
+        this._stopImgBadgeTimers();
+        this._imgBadgeAlpha = 0;
+        this._imgCandidates = [];
+        this._imgIndex = 0;
         this.bioSource = "";
         this.bioSourceUrl = "";
         this.mbUrl = "";
@@ -2134,6 +2451,12 @@ const BiographyView = {
         this._activeBioBody = "";
         this._activeCacheTag = "";
         this.artistImg = null;
+        this._imgRect = null;
+        this._hoverImg = false;
+        this._stopImgBadgeTimers();
+        this._imgBadgeAlpha = 0;
+        this._imgCandidates = [];
+        this._imgIndex = 0;
         this.scrollY = 0;
 
         const agg = this._readArtistAggMeta(artist);
@@ -2177,11 +2500,17 @@ const BiographyView = {
         const hasRejected = !!(this.currentArtist && this._hasRejectedUrls(this.currentArtist));
         const overMb = !!(this._inRect(x, y, this._mbBtnRect) && this.mbUrl);
         const overDiscogs = !!(this._inRect(x, y, this._discogsBtnRect) && this.discogsUrl);
-        const markTarget = overMb ? "mb" : (overDiscogs ? "discogs" : "source");
+        const curImgCand = this._getCurrentImageCandidate();
+        const overImg = !!(this._inRect(x, y, this._imgRect) && this.artistImg && curImgCand);
+        const markTarget = overMb ? "mb" : (overDiscogs ? "discogs" : (overImg ? "image" : "source"));
         const markLabel = overMb
             ? "Mark MusicBrainz as Incorrect"
-            : (overDiscogs ? "Mark Discogs as Incorrect" : "Mark Biography as Incorrect");
-        const canMark = overMb ? !!this.mbUrl : (overDiscogs ? !!this.discogsUrl : !!this.bioSourceUrl);
+            : (overDiscogs
+                ? "Mark Discogs as Incorrect"
+                : (overImg
+                    ? `Mark Image as Incorrect (${curImgCand.label})`
+                    : "Mark Biography as Incorrect"));
+        const canMark = overMb ? !!this.mbUrl : (overDiscogs ? !!this.discogsUrl : (overImg ? true : !!this.bioSourceUrl));
 
         if (this.currentArtist) {
             menu.AppendMenuItem(MF_STRING, 4, "Clear Artist Image");
@@ -2213,6 +2542,8 @@ const BiographyView = {
         } else if (ret === 7 && this.currentArtist && canMark) {
             if (markTarget === "mb" || markTarget === "discogs") {
                 this._markMetaSourceIncorrect(markTarget);
+            } else if (markTarget === "image") {
+                this._markCurrentImageIncorrect();
             } else {
                 this._markBiographyIncorrect();
             }

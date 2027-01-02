@@ -337,11 +337,16 @@ function drawImgContain(gr, img, boxX, boxY, boxW, boxH, alpha = 255) {
     return { x: dx, y: dy, w: dw, h: dh };
 }
 
-// --- Async Album Art Cache (LRU + Pre-scaled 1:1 Thumbnail Cache for 60fps Scroll) ---
+// --- Async Album Art Cache (LRU + Concurrency Cap + Pre-scaled 1:1 Thumbnail Cache) ---
 const ArtCache = {
     entries: new Map(),
     thumbs: new Map(),
     pending: new Set(),
+    queue: [],
+    queuedKeys: new Set(),
+    inFlight: 0,
+    maxConcurrent: 6,
+    maxQueue: 64,
     maxItems: 40,
     maxThumbs: 180,
     disposed: false,
@@ -352,7 +357,7 @@ const ArtCache = {
         return `${artId}|${id}`;
     },
 
-    get(metadb, artId = AlbumArtId.front, onLoaded = null) {
+    get(metadb, artId = AlbumArtId.front, onLoaded = null, allowFetch = true) {
         if (!metadb) return null;
         const key = this.makeKey(metadb, artId);
         if (this.entries.has(key)) {
@@ -361,14 +366,13 @@ const ArtCache = {
             this.entries.set(key, val);
             return val;
         }
-        if (!this.pending.has(key)) {
-            this.pending.add(key);
-            this._fetchAsync(key, metadb, artId, onLoaded);
+        if (allowFetch && !this.disposed && !this.pending.has(key) && !this.queuedKeys.has(key)) {
+            this._enqueue(key, metadb, artId, onLoaded);
         }
         return undefined;
     },
 
-    getThumb(metadb, size, artId = AlbumArtId.front) {
+    getThumb(metadb, size, artId = AlbumArtId.front, allowFetch = true) {
         if (!metadb || size <= 0) return null;
         const sz = Math.round(size);
         const tKey = `${this.makeKey(metadb, artId)}@${sz}`;
@@ -378,7 +382,7 @@ const ArtCache = {
             this.thumbs.set(tKey, val);
             return val;
         }
-        const full = this.get(metadb, artId);
+        const full = this.get(metadb, artId, null, allowFetch);
         if (!full) return full; // null or undefined (still loading)
         let thumb = full;
         try {
@@ -396,6 +400,30 @@ const ArtCache = {
         return thumb;
     },
 
+    _enqueue(key, metadb, artId, onLoaded) {
+        if (this.queue.length >= this.maxQueue) {
+            const dropped = this.queue.shift();
+            if (dropped) this.queuedKeys.delete(dropped.key);
+        }
+        this.queuedKeys.add(key);
+        this.queue.push({ key, metadb, artId, onLoaded });
+        this._pumpQueue();
+    },
+
+    _pumpQueue() {
+        if (this.disposed) return;
+        while (this.inFlight < this.maxConcurrent && this.queue.length > 0) {
+            // LIFO: prioritize most recently visible items after fast scroll
+            const job = this.queue.pop();
+            if (!job) break;
+            this.queuedKeys.delete(job.key);
+            if (this.entries.has(job.key) || this.pending.has(job.key)) continue;
+            this.pending.add(job.key);
+            this.inFlight++;
+            this._fetchAsync(job.key, job.metadb, job.artId, job.onLoaded);
+        }
+    },
+
     _store(key, img) {
         if (this.entries.size >= this.maxItems) {
             const oldestKey = this.entries.keys().next().value;
@@ -404,32 +432,55 @@ const ArtCache = {
         this.entries.set(key, img || null);
     },
 
+    _finishJob(key) {
+        this.pending.delete(key);
+        if (this.inFlight > 0) this.inFlight--;
+        this._pumpQueue();
+    },
+
     _fetchAsync(key, metadb, artId, onLoaded) {
-        if (this.disposed) return;
-        if (typeof utils.GetAlbumArtAsyncV2 === "function") {
-            utils.GetAlbumArtAsyncV2(window.ID, metadb, artId, true, false, false).then((res) => {
-                if (this.disposed) return;
-                this.pending.delete(key);
-                this._store(key, res && res.image ? res.image : null);
-                try {
-                    if (onLoaded) onLoaded();
-                    else window.Repaint();
-                } catch (e) {}
-            }).catch(() => {
-                if (this.disposed) return;
-                this.pending.delete(key);
-                this._store(key, null);
-            });
-        } else if (typeof utils.GetAlbumArtAsync === "function") {
-            utils.GetAlbumArtAsync(window.ID, metadb, artId, true, false, false);
+        if (this.disposed) {
+            this._finishJob(key);
+            return;
+        }
+        try {
+            if (typeof utils.GetAlbumArtAsyncV2 === "function") {
+                const p = utils.GetAlbumArtAsyncV2(window.ID, metadb, artId, true, false, false);
+                if (p && typeof p.then === "function") {
+                    p.then((res) => {
+                        if (this.disposed) return;
+                        this._store(key, res && res.image ? res.image : null);
+                        this._finishJob(key);
+                        try {
+                            if (onLoaded) onLoaded();
+                            else window.Repaint();
+                        } catch (e) {}
+                    }).catch(() => {
+                        if (this.disposed) return;
+                        this._store(key, null);
+                        this._finishJob(key);
+                    });
+                    return;
+                }
+                this._finishJob(key);
+                return;
+            }
+            if (typeof utils.GetAlbumArtAsync === "function") {
+                utils.GetAlbumArtAsync(window.ID, metadb, artId, true, false, false);
+                return;
+            }
+            this._finishJob(key);
+        } catch (e) {
+            this._store(key, null);
+            this._finishJob(key);
         }
     },
 
     onLegacyCallback(metadb, artId, image) {
         if (this.disposed || !metadb) return;
         const key = this.makeKey(metadb, artId);
-        this.pending.delete(key);
         this._store(key, image || null);
+        this._finishJob(key);
         try { window.Repaint(); } catch (e) {}
     },
 
@@ -497,6 +548,9 @@ const ArtCache = {
         this.entries.clear();
         this.thumbs.clear();
         this.pending.clear();
+        this.queue = [];
+        this.queuedKeys.clear();
+        this.inFlight = 0;
     },
 
     dispose() {

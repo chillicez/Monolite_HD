@@ -252,8 +252,10 @@ const QuickSearch = {
                     const h = items[j];
                     if (!h) continue;
                     const p = h.Path || h.RawPath || "";
-                    if (p && seen.has(p)) continue;
-                    if (p) seen.add(p);
+                    const sub = (typeof h.SubSong === "number") ? h.SubSong : 0;
+                    const dedupKey = p ? `${p}|${sub}` : "";
+                    if (dedupKey && seen.has(dedupKey)) continue;
+                    if (dedupKey) seen.add(dedupKey);
                     list.Add(h);
                 }
             }
@@ -301,7 +303,9 @@ const QuickSearch = {
         for (let i = 0; i < plman.PlaylistCount; i++) {
             const name = String(plman.GetPlaylistName(i) || "").trim();
             if (this._REUSE_PLAYLIST_RE.test(name) && !this._isAutoOrLocked(i)) {
-                try { plman.RenamePlaylist(i, targetName); } catch (e) {}
+                if (name !== targetName) {
+                    try { plman.RenamePlaylist(i, targetName); } catch (e) {}
+                }
                 return i;
             }
             if (fallbackIdx < 0 && name.toLowerCase() === "quick search" && !this._isAutoOrLocked(i)) {
@@ -384,7 +388,8 @@ const QuickSearch = {
         const count = items ? items.Count : 0;
         if (count > 1 && typeof items.OrderByFormat === "function") {
             try {
-                items.OrderByFormat(fb.TitleFormat(this.SORT_FORMAT), 1);
+                if (!this._tfSort) this._tfSort = fb.TitleFormat(this.SORT_FORMAT);
+                items.OrderByFormat(this._tfSort, 1);
             } catch (e) {}
         }
 

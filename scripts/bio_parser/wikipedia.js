@@ -23,6 +23,16 @@ BioParsers.wikipedia = {
     _NON_ARTIST_DESC_RE: /\b(an?\s+|the\s+)?(studio\s+|live\s+|compilation\s+|debut\s+)?(album|ep|single|song|track|film|movie|novel|book|video game|television series|tv series|episode)\b(?!\s+(?:composer|musician|singer|songwriter|artist|music|soundtrack|score|band|group|producer|theme|director))|\b(album|song|single|ep)\s+by\b|的(专辑|專輯|单曲|單曲|歌曲|唱片|电影|電影)|の(アルバム|シングル|楽曲|曲|映画)/i,
     _ARTIST_TITLE_HINT_RE: /\(([^)]*(band|musician|singer|vocalist|rapper|composer|dj|guitarist|bassist|drummer|pianist|group|duo|trio|orchestra)|乐队|樂隊|歌手|音乐人|音樂人|乐团|樂團|组合|組合|バンド|ミュージシャン|音楽グループ|音楽ユニット)\)$/i,
 
+    // Wikimedia placeholder / "no image" / icon / flag thumbnails that are not real artist portraits
+    _PLACEHOLDER_IMAGE_RE: /(?:^|[\/_\-])(replace[_\s-]?this[_\s-]?image|no[_\s-]?(?:free[_\s-]?)?(?:image|photo|picture|portrait|pic)|image[_\s-]?needed|photo[_\s-]?needed|portrait[_\s-]?placeholder|placeholder|default[_\s-]?(?:avatar|image|photo)|missing[_\s-]?(?:avatar|image|photo)|blank[_\s-]?(?:avatar|person|image)|silhouette|question[_\s-]?book|wiki[_\s-]?letter|ambox|disambig|oojs[_\s-]?ui[_\s-]?icon|symbol[_\s-]?question|flag[_\s-]?of|commons-logo|wikipedia-logo|speaker[_\s-]?icon|画像がありません|画像なし|画像募集中|写真なし|暂无图片|暫無圖片|无图片|無圖片)/i,
+
+    _isPlaceholderImage(imgUrl) {
+        if (!imgUrl) return true;
+        let decoded = imgUrl;
+        try { decoded = decodeURIComponent(imgUrl); } catch (e) {}
+        return this._PLACEHOLDER_IMAGE_RE.test(decoded);
+    },
+
     _GENRE_MAP: {
         metal: ["metal", "金属", "金屬", "メタル"],
         death: ["death metal", "死亡金属", "死亡金屬", "デスメタル"],
@@ -328,9 +338,12 @@ BioParsers.wikipedia = {
         let dabCandidate = null;
         const dabTitleRe = /\((disambiguation|消歧义|消歧義|曖昧さ回避)\)$|(消歧义|消歧義|曖昧さ回避)$/i;
 
-        // Stage 1: Single batched lookup for exact title + standard disambiguation page
+        // Stage 1: Single batched lookup for exact title (+ Title Case variant) + standard disambiguation page
         try {
-            const batchTitles = [artist].concat(dabSuffixes).join("|");
+            const titleCaseArtist = artist.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+            const stage1Titles = [artist];
+            if (titleCaseArtist !== artist) stage1Titles.push(titleCaseArtist);
+            const batchTitles = stage1Titles.concat(dabSuffixes).join("|");
             const checkUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&prop=extracts|pageprops|links&exintro=1&explaintext=1&exchars=500&exlimit=max&ppprop=disambiguation|wikibase-shortdesc&pllimit=50&redirects=1&titles=${encodeURIComponent(batchTitles)}`;
             const cr = await ctx.httpRequest(checkUrl);
             if (ctx.isStale()) return null;
@@ -403,23 +416,29 @@ BioParsers.wikipedia = {
 
         // Stage 3: Generic search fallback + mandatory music-artist intro verification
         const genericHint = lang === "zh" ? "音乐" : (lang === "ja" ? "音楽" : "music");
-        const queries = [];
+        const queries = [
+            `${artist} ${genericHint}`,
+            artist
+        ];
         if (genreTokens.length) queries.push(`${artist} ${genreTokens[0]}`);
-        queries.push(`${artist} ${genericHint}`);
-        queries.push(artist);
 
         const candidates = [];
         const seenTitles = {};
-        for (let q = 0; q < queries.length && candidates.length < 3; q++) {
+        const maxCandidates = 6;
+        for (let q = 0; q < queries.length && candidates.length < maxCandidates; q++) {
             try {
                 const sUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&list=search&srlimit=5&srsearch=${encodeURIComponent(queries[q])}`;
                 const sr = await ctx.httpRequest(sUrl);
                 if (ctx.isStale()) return null;
                 const list = sr.ok && sr.data && sr.data.query && sr.data.query.search;
                 if (list && list.length) {
-                    for (let i = 0; i < list.length && candidates.length < 3; i++) {
+                    for (let i = 0; i < list.length && candidates.length < maxCandidates; i++) {
                         const title = list[i].title || "";
                         if (!title || seenTitles[title] || dabTitleRe.test(title) || this._NON_ARTIST_TITLE_RE.test(title) || this._isRejectedTitle(ctx, lang, title)) {
+                            continue;
+                        }
+                        const snippet = String(list[i].snippet || "").replace(/<[^>]+>/g, "");
+                        if (!this._matchesArtistName(title, snippet, artist)) {
                             continue;
                         }
                         seenTitles[title] = true;
@@ -488,6 +507,8 @@ BioParsers.wikipedia = {
                     if (!text || text.length < 30) continue;
 
                     const qid = (pg.pageprops && pg.pageprops.wikibase_item) || "";
+                    const rawImgUrl = (pg.thumbnail && pg.thumbnail.source) || "";
+                    const imgUrl = this._isPlaceholderImage(rawImgUrl) ? "" : rawImgUrl;
                     return {
                         text: text,
                         sourceLabel: `Wikipedia (${lang.toUpperCase()})`,
@@ -495,7 +516,7 @@ BioParsers.wikipedia = {
                         mbUrl: "",
                         wikidataQid: qid,
                         shortDesc: shortDesc,
-                        imgUrl: (pg.thumbnail && pg.thumbnail.source) || "",
+                        imgUrl: imgUrl,
                         cacheSubDir: `wikipedia_${lang}`
                     };
                 }

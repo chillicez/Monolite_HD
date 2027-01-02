@@ -17,7 +17,7 @@
   - 顶栏：包括边栏开关、`tracklist` / `library` / `bio` / `lyrics` / `cover` 五大视图切换、设置菜单（内嵌 foobar2000 原生 `File / Edit / View / Playback / Library / Help` 根菜单）、折叠/展开专辑组。
   - 底栏：播放控制、对数音量滑块、进度条、播放顺序切换、首选项入口。
 - **Tracklist（播放列表）**：
-  - 按专辑分组，支持多 Disc 聚合、  支持显示分碟标题（对应metadata `discsubtitle`）。点击分组艺人名称直接生成该艺人的播放列表。
+  - 按专辑分组，支持多 Disc 聚合、支持显示分碟标题（对应 metadata `discsubtitle`），自动区分同一艺人不同目录的同名专辑。点击分组艺人名或流派（`genre`）可直接生成对应播放列表。
   - 单行歌曲信息支持显示星级和播放次数统计（播放次数统计按 `%recorded_play_count% → %lastfm_play_count% → %play_count%` 回退）
   - 超长歌名/艺人自动渐隐截断（支持悬浮显示全信息，播放时自动慢速左右滚动防遮挡）
   - 支持折叠和展开显示专辑曲目（右键支持开启 `Auto Expand/Collapse Playing Group`， 在折叠模式下跨专辑切歌时自动折叠上一组并展开新组）
@@ -25,10 +25,10 @@
 - **Biography（歌手简介）**：
   - 内置脚本支持解析 Wikipedia（中文 / 日文 / 英文，支持音乐艺人校验与消歧义页匹配）、**TheAudioDB**（支持多语言切换按钮）、**bgm.tv**、**NicoNico Pedia（ニコニコ大百科）**、Last.fm（需自备 API Key）以及仅读取本地缓存。若不想联网检索可以关闭网络解析功能。
   - 统一聚合 **MusicBrainz**（优先通过 `MUSICBRAINZ_ARTISTID` / `ALBUMID` / `RELEASEGROUPID` 解析）与 **Discogs**（优先通过 `DISCOGS_ARTIST_ID` / `RELEASE_ID`解析，需自备个人 Access Token）结构化信息作为简介头，并在右上角提供可点击的来源与 `MusicBrainz` / `Discogs` 按钮。
-  - 右键菜单支持清除图片，清除艺人简介，错误页面标记等功能。
+  - 支持点击艺人画像在多来源本地缓存照片间轮播切换，自动过滤维基百科占位图；右键菜单支持清除图片、清除艺人简介、错误页面标记等功能。
 - **Library（媒体库）**：内置四模式目录树（按艺人/专辑、按专辑、按流派/艺人、按文件夹），支持关键词/查询语法筛选与双击播放。
 - **Lyrics（歌词）**：无缝嵌入 **ESLyric** 歌词面板。
-- **Cover（大封面）**： CD 盒拟物展示与曲目信息，单击或右键切换正面封面 / 封底 / 碟面 / 艺人照。
+- **Cover（大封面）**：CD 盒拟物展示与曲目信息，单击或右键切换正面封面 / 封底 / 碟面 / 艺人照；底部内置低侵入式音频波形进度条（基于 JSplitter 原生 `utils.GetWaveformAsync`，零外部依赖，支持点击/拖拽寻址与右键切换样式或关闭）。
 - **可折叠侧栏**：主题自绘 **Quick Search** 搜索行（框内直接输入并支持 IME 组合预览与候选窗定位、高清扁平放大镜图标、复刻工具栏菜单、选项/历史/收藏持久化，未装 `foo_quicksearch` 时自动降级为直接检索媒体库）与 **Playlist Switcher** 播放列表切换器（完整跟随 4K 缩放，与 Tracklist 统一的深灰播放行/橄榄绿激活行/悬停高亮、支持拖拽排序、拖放加歌、Autoplaylist 标识与右键管理菜单，无需挂载原生组件）。
 
 ---
@@ -131,7 +131,7 @@ A modern 4K x64 remake of the classic **MonoLite** skin (originally by Fanco86 /
   - Top bar: Sidebar toggle, 5 view tabs (`tracklist` / `library` / `bio` / `lyrics` / `cover`), settings menu (embedding native foobar2000 `File / Edit / View / Playback / Library / Help` root menus), and album group expand/collapse.
   - Bottom bar: Playback controls, logarithmic volume slider, seekbar, playback order switcher, and Preferences shortcut.
 - **Tracklist**:
-  - Grouped by album with multi-disc aggregation and `discsubtitle` display. Clicking an artist name in a group header generates a playlist for that artist.
+  - Grouped by album with multi-disc aggregation and `discsubtitle` display, while keeping distinct same-name albums in separate folders cleanly separated. Clicking an artist name or genre in a group header generates a playlist for that artist or genre.
   - Inline star ratings and play count badges (falling back through `%recorded_play_count% → %lastfm_play_count% → %play_count%`).
   - Smooth fade truncation for long track titles/artists (with hover tooltips and slow horizontal marquee scrolling while playing).
   - Collapsible album groups (right-click -> `Auto Expand/Collapse Playing Group` to automatically expand the playing group and collapse the previous one).
@@ -139,10 +139,10 @@ A modern 4K x64 remake of the classic **MonoLite** skin (originally by Fanco86 /
 - **Biography**:
   - Built-in parsers for Wikipedia (ZH / JA / EN with music-artist verification and disambiguation resolution), **TheAudioDB** (with multi-language toggle buttons), **bgm.tv**, **NicoNico Pedia**, Last.fm (requires your own API key), and Local Cache Only mode.
   - Unified **MusicBrainz** (prioritizing `MUSICBRAINZ_ARTISTID` / `ALBUMID` / `RELEASEGROUPID`) and **Discogs** (prioritizing `DISCOGS_ARTIST_ID` / `RELEASE_ID`, requires Personal Access Token) metadata aggregation header with clickable links in the top-right corner.
-  - Context menu supports clearing images/bios, refreshing online, and marking incorrect pages.
+  - Click the artist portrait to cycle through locally cached images from multiple sources (with Wikimedia placeholder images automatically filtered out); context menu supports clearing images/bios, refreshing online, and marking incorrect pages.
 - **Library**: Built-in 4-mode library tree (Artist/Album, Album, Genre/Artist, and Root-based Folder Tree), supporting keyword/query filtering, persistent expand state, and album/disc/track-sorted playback.
 - **Lyrics**: Seamless **ESLyric** integration.
-- **Cover**: Skeuomorphic CD jewel-case presentation with track metadata; click or right-click to cycle through Front Cover / Back Cover / Disc / Artist Photo.
+- **Cover**: Skeuomorphic CD jewel-case presentation with track metadata; click or right-click to cycle through Front Cover / Back Cover / Disc / Artist Photo, with a built-in low-intrusion waveform seekbar at the bottom (powered by JSplitter's native `utils.GetWaveformAsync`, zero external dependencies, right-click to switch styles or disable).
 - **Collapsible Sidebar**: Theme-drawn **Quick Search** bar (inline typing with IME composition preview and candidate-window anchoring, HD flat magnifier icon, replicated toolbar options menu, persistent options/history/favorites, automatic fallback to direct Media Library search when `foo_quicksearch` is not installed) and theme-drawn **Playlist Switcher** (follows 4K scaling, unified Tracklist styling for playing/active/hover rows, drag-to-reorder, drag-and-drop tracks, Autoplaylist badges, and full context menu — no native panel required).
 
 ### Requirements (All 64-bit x64)

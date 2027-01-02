@@ -1,5 +1,15 @@
 ﻿"use strict";
 
+// Cached collator for fast Chinese/numeric sorting across large libraries
+const _libCollator = (typeof Intl !== "undefined" && typeof Intl.Collator === "function")
+    ? new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" })
+    : null;
+function _libCompare(a, b) {
+    return _libCollator
+        ? _libCollator.compare(a, b)
+        : a.localeCompare(b, "zh-CN", { numeric: true, sensitivity: "base" });
+}
+
 // ============================================================================
 // MonoLite HD (4K x64) - Built-in Media Library Tree View
 // Fast hierarchical browser over fb.GetLibraryItems() with 4 view modes,
@@ -100,6 +110,10 @@ const LibraryView = {
 
     invalidate() {
         this.loaded = false;
+        this._libSnapshot = null;
+        this._trackSortKeys = null;
+        this.rootNodes = [];
+        this.flatRows = [];
     },
 
     ensureLoaded() {
@@ -263,9 +277,11 @@ const LibraryView = {
             const trkNum = p[5] ? `${disc}${p[5]}. ` : "";
             const title = `${trkNum}${p[6] || ""}`;
             const dir = p[7] || "";
+            const normDir = dir.replace(/[\\\/](?:cd|disc|disk)\s*0*\d+(?:\s*[-_(\[].*)?$/i, "").toLowerCase();
             const albLabel = date ? `[${date}] ${album}` : album;
             this._trackSortKeys[i] = {
                 album: album,
+                normDir: normDir,
                 disc: parseInt(p[4], 10) || 0,
                 track: parseInt(p[5], 10) || 0,
                 title: p[6] || ""
@@ -299,7 +315,7 @@ const LibraryView = {
                 const aDir = a.childrenMap.size > 0 ? 0 : 1;
                 const bDir = b.childrenMap.size > 0 ? 0 : 1;
                 if (aDir !== bDir) return aDir - bDir;
-                return a.label.localeCompare(b.label, "zh-CN", { numeric: true, sensitivity: "base" });
+                return _libCompare(a.label, b.label);
             });
             for (let i = 0; i < arr.length; i++) {
                 if (arr[i].childrenMap.size > 0) {
@@ -346,12 +362,16 @@ const LibraryView = {
             const b = keys[ib];
             if (!a || !b) return ia - ib;
             if (a.album !== b.album) {
-                const cmpAlb = a.album.localeCompare(b.album, "zh-CN", { numeric: true, sensitivity: "base" });
+                const cmpAlb = _libCompare(a.album, b.album);
                 if (cmpAlb !== 0) return cmpAlb;
+            }
+            if (a.normDir !== b.normDir) {
+                const cmpDir = _libCompare(a.normDir, b.normDir);
+                if (cmpDir !== 0) return cmpDir;
             }
             if (a.disc !== b.disc) return a.disc - b.disc;
             if (a.track !== b.track) return a.track - b.track;
-            return a.title.localeCompare(b.title, "zh-CN", { numeric: true, sensitivity: "base" });
+            return _libCompare(a.title, b.title);
         });
         return indices;
     },
@@ -744,7 +764,9 @@ const LibraryView = {
 
     paint(gr) {
         if (this.w <= 10 || this.h <= 10) return;
-        this.ensureLoaded();
+        if (typeof Shell === "undefined" || Shell._libRefreshTimer === null) {
+            this.ensureLoaded();
+        }
 
         gr.FillSolidRect(this.x, this.y, this.w, this.h, COL.white);
         gr.SetTextRenderingHint(5);

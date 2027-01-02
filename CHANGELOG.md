@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.3] - 2027-01-02
+- **Cover 视图底部低侵入式波形进度条**：
+  - 新增 `scripts/waveform.js`，基于 JSplitter 原生 `utils.GetWaveformAsync`（零外部依赖），在 Cover 视图底部渲染高对比波形进度条，支持点击/拖拽寻址、LRU 内存缓存及右键切换样式（`Sparse Ticks` 稀疏竖条 / `Bottom Seam Ripple` 底部波纹 / 关闭）。
+  - 更新 `screenshots/foo_cover.jpg` 界面截图。
+- **Biography 艺人画像轮播与解析质量优化**：
+  - 支持点击艺人画像在各来源本地缓存图片间切换，悬停渐显来源徽章，并支持针对单张画像独立移除/拉黑。
+  - `wikipedia.js` 新增占位图与非头像图标过滤，拦截 Wikimedia `Replace_this_image*`（“画像がありません”/“暂无图片”）、`No_image*`、国旗及系统图标，避免误下载占位图。
+  - `musicbrainz.js` 改用官方 `genres` 字段（过滤嘈杂社区 tags，并在搜索命中后补拉 `?inc=genres` 完整艺人信息）。
+  - 强化 Windows 缓存文件名安全过滤（剔除末尾点号/空格、规避保留设备名与超长截断）。
+- **Tracklist & Library 同名专辑修复与性能/稳定性优化**：
+  - 修复同一艺人不同时期发行同名专辑（不同目录）在 Tracklist 中被合并为一组、以及从 Library 发送到播放列表时曲目交错的问题：将归一化专辑目录 `normDir`（保留 `\CD1`/`\Disc 2` 多碟聚合）纳入 Tracklist 分组键与 Library 排序键。
+  - `ArtCache` 增加并发上限与 LIFO 队列（滚动期间暂缓新拉取），`TracklistView` 引入 `_plToVRow` `Map` 实现 O(1) 播放行定位；`QuickSearch` 修复 CUE/多轨文件去重（加入 `SubSong`）并复用排序 `TitleFormat`；`main.js` 补齐定时器与视图释放清理。
+
 ## [1.7.2] - 2027-01-02
 - **Tracklist 分组头流派点击检索**：
   - 分组头 `genre` 字段支持鼠标悬停手型光标与深色下划线，点击后自动检索媒体库生成并切换到 `Genre: <genre>` 播放列表（已存在时直接切换，曲目按专辑/碟号/音轨号排序）。

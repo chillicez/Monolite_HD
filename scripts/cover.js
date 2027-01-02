@@ -127,6 +127,7 @@ const CoverView = {
         this.metadb = metadb || (fb.IsPlaying ? fb.GetNowPlaying() : fb.GetFocusItem());
         if (!this.metadb) {
             this.meta = { line1: "MonoLite HD", line2: "No track selected", line3: "", line4: "" };
+            if (typeof CoverWaveform !== "undefined") CoverWaveform.request(null);
             return;
         }
         this.meta = {
@@ -135,6 +136,7 @@ const CoverView = {
             line3: this.tfLine3.EvalWithMetadb(this.metadb) || "",
             line4: this.tfLine4.EvalWithMetadb(this.metadb) || ""
         };
+        if (typeof CoverWaveform !== "undefined") CoverWaveform.request(this.metadb);
     },
 
     invalidateArt() {
@@ -229,6 +231,9 @@ const CoverView = {
             };
         }
         this._ensureArt(g);
+        if (typeof CoverWaveform !== "undefined") {
+            CoverWaveform.computeLayout(this.x, this.y, this.w, this.h, g.caseSize, g.caseY + g.caseSize + S(6));
+        }
     },
 
     paint(gr) {
@@ -288,6 +293,11 @@ const CoverView = {
         this._drawEtchedCentered(gr, this.meta.line2, fMeta, textX, textTop + S(36), textW, S(24), RGB(88, 90, 98), RGBA(255, 255, 255, 210));
         this._drawMarqueeOrCentered(gr, "line3", this.meta.line3, fAlbum, textX, textTop + S(64), textW, S(30), RGB(25, 25, 30), RGBA(175, 178, 195, 170), L);
         this._drawEtchedCentered(gr, this.meta.line4, fArtist, textX, textTop + S(96), textW, S(28), RGB(55, 55, 65), RGBA(185, 188, 205, 160));
+
+        // 6. Low-intrusion Waveform Progress Bar (optional, right-click to switch styles or disable)
+        if (typeof CoverWaveform !== "undefined") {
+            CoverWaveform.paint(gr);
+        }
     },
 
     _drawMarqueeOrCentered(gr, slotKey, text, font, x, y, w, h, mainCol, shadowCol, L) {
@@ -330,8 +340,38 @@ const CoverView = {
         gr.GdiDrawText(text, font, mainCol, x, y, w, h, DT_CV);
     },
 
-    onMouseLUp(x, y) {
+    onMouseMove(x, y, mask) {
+        if (typeof CoverWaveform !== "undefined") {
+            return CoverWaveform.onMouseMove(x, y, mask);
+        }
+        return false;
+    },
+
+    onMouseLDown(x, y, mask) {
+        if (typeof CoverWaveform !== "undefined") {
+            return CoverWaveform.onMouseLDown(x, y);
+        }
+        return false;
+    },
+
+    onMouseLUp(x, y, mask) {
+        if (typeof CoverWaveform !== "undefined" && CoverWaveform.onMouseLUp(x, y)) {
+            return;
+        }
         // Clicking the CD case cycles Front -> Back -> Disc -> Artist art
         this.cycleArtType();
+    },
+
+    onMouseLeave() {
+        if (typeof CoverWaveform !== "undefined") {
+            CoverWaveform.onMouseLeave();
+        }
+    },
+
+    dispose() {
+        this._stopMarquee();
+        this._layers = null;
+        this._geoKey = "";
+        this._geo = null;
     }
 };

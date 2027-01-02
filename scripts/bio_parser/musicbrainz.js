@@ -93,30 +93,27 @@ BioParsers.musicbrainz = {
             parts.push(`Active: ${b} \u2013 ${e}`);
         }
 
-        // Combine official genres + community tags sorted by vote count
-        const combined = [];
+        // Use official MusicBrainz genres only (ignore noisy community folksonomy tags)
+        const genres = [];
         const seen = {};
-        const addList = (arr) => {
-            if (!arr || !arr.length) return;
-            for (let i = 0; i < arr.length; i++) {
-                const nm = arr[i] && arr[i].name;
+        if (Array.isArray(hit.genres) && hit.genres.length) {
+            for (let i = 0; i < hit.genres.length; i++) {
+                const nm = hit.genres[i] && hit.genres[i].name;
                 if (!nm) continue;
                 const key = nm.toLowerCase();
                 if (!seen[key]) {
                     seen[key] = true;
-                    combined.push({ name: nm, count: arr[i].count || 0 });
+                    genres.push({ name: nm, count: hit.genres[i].count || 0 });
                 }
             }
-        };
-        addList(hit.genres);
-        addList(hit.tags);
-        combined.sort((a, b) => b.count - a.count);
+            genres.sort((a, b) => b.count - a.count);
+        }
 
         const lines = [];
         if (parts.length) lines.push(parts.join("  \u00B7  "));
-        if (combined.length) {
-            const topTags = combined.slice(0, 6).map((t) => t.name);
-            lines.push(`Genres: ${topTags.join(", ")}`);
+        if (genres.length) {
+            const topGenres = genres.slice(0, 6).map((g) => g.name);
+            lines.push(`Genres: ${topGenres.join(", ")}`);
         }
         return lines.join("\n");
     },
@@ -163,7 +160,7 @@ BioParsers.musicbrainz = {
                     await ctx.delay(1100);
                     if (ctx.isStale()) return { text: "", mbUrl: "" };
                 }
-                const lookupUrl = `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(mbid)}?inc=tags+genres&fmt=json`;
+                const lookupUrl = `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(mbid)}?inc=genres&fmt=json`;
                 const r = await this._requestWithRetry(ctx, lookupUrl);
                 if (!ctx.isStale() && r.ok && r.data && r.data.id) {
                     const formatted = this._formatArtist(r.data);
@@ -195,8 +192,17 @@ BioParsers.musicbrainz = {
                     hit = sr.data.artists[0];
                 }
                 if (hit && hit.id) {
-                    const formatted = this._formatArtist(hit);
-                    const url = `https://musicbrainz.org/artist/${encodeURIComponent(hit.id)}`;
+                    // Search results do not include official genres; fetch full artist record with ?inc=genres
+                    let artistObj = hit;
+                    await ctx.delay(1100);
+                    if (ctx.isStale()) return { text: "", mbUrl: "" };
+                    const lookupUrl = `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(hit.id)}?inc=genres&fmt=json`;
+                    const lr = await this._requestWithRetry(ctx, lookupUrl);
+                    if (!ctx.isStale() && lr.ok && lr.data && lr.data.id) {
+                        artistObj = lr.data;
+                    }
+                    const formatted = this._formatArtist(artistObj);
+                    const url = `https://musicbrainz.org/artist/${encodeURIComponent(artistObj.id)}`;
                     return { text: formatted, mbUrl: url };
                 }
             }

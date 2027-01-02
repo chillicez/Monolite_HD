@@ -239,16 +239,13 @@ const TracklistView = {
                 this._stopMarquee();
                 return;
             }
-            // Verify playing row is currently visible in viewport
+            // Verify playing row is currently visible in viewport (O(1) lookup)
             let visTop = 0, visBot = 0;
-            for (let i = 0; i < this.vrows.length; i++) {
-                const vr = this.vrows[i];
-                if (vr.type === "track" && vr.track.plIndex === loc.PlaylistItemIndex) {
-                    const sy = Math.round(this.y + vr.y - this.scrollY);
-                    visTop = Math.max(this.y, sy);
-                    visBot = Math.min(this.y + this.h, sy + vr.h);
-                    break;
-                }
+            const vr = this._plToVRow ? this._plToVRow.get(loc.PlaylistItemIndex) : null;
+            if (vr) {
+                const sy = Math.round(this.y + vr.y - this.scrollY);
+                visTop = Math.max(this.y, sy);
+                visBot = Math.min(this.y + this.h, sy + vr.h);
             }
             if (visBot <= visTop) {
                 this._stopMarquee();
@@ -380,12 +377,13 @@ const TracklistView = {
             const rating = parseInt(parts[14], 10) || 0;
             const playCount = parseInt(parts[15], 10) || 0;
 
-            // Normalize parent directory (strip trailing \CD1, \Disc 2, etc.) for albums missing %album artist%
-            const normDir = dirPath.replace(/[\\\/](cd|disc|disk)\s*0*\d+$/i, "").toLowerCase();
+            // Normalize parent directory (strip trailing \CD1, \Disc 2, etc.) so multi-disc subfolders merge
+            // while distinct releases with the same artist + album name (e.g. 2011 vs 2019) stay separated
+            const normDir = dirPath.replace(/[\\\/](?:cd|disc|disk)\s*0*\d+(?:\s*[-_(\[].*)?$/i, "").toLowerCase();
             const albumKeyPart = album ? album.toLowerCase() : "__single_tracks__";
             const ownerKey = rawAlbumArtist ? rawAlbumArtist.toLowerCase() : normDir;
             const groupKey = album
-                ? `${ownerKey}||${albumKeyPart}`
+                ? (rawAlbumArtist ? `${ownerKey}||${albumKeyPart}||${normDir}` : `${normDir}||${albumKeyPart}`)
                 : `__ungrouped__||${(rawAlbumArtist || artist || normDir).toLowerCase()}`;
 
             if (!curGroup || curGroup.key !== groupKey) {
@@ -460,6 +458,7 @@ const TracklistView = {
 
     relayoutVirtualRows() {
         this.vrows = [];
+        this._plToVRow = new Map();
         let curY = 0;
 
         for (let gIdx = 0; gIdx < this.groups.length; gIdx++) {
@@ -481,13 +480,16 @@ const TracklistView = {
 
             if (!needDiscHeaders) {
                 for (let t = 0; t < grp.tracks.length; t++) {
-                    this.vrows.push({
+                    const trk = grp.tracks[t];
+                    const vr = {
                         type: "track",
                         y: curY,
                         h: this.rowH,
                         group: grp,
-                        track: grp.tracks[t]
-                    });
+                        track: trk
+                    };
+                    this.vrows.push(vr);
+                    this._plToVRow.set(trk.plIndex, vr);
                     curY += this.rowH;
                 }
             } else {
@@ -532,13 +534,16 @@ const TracklistView = {
                     curY += this.discH;
 
                     for (let k = t; k <= dEnd; k++) {
-                        this.vrows.push({
+                        const trk = grp.tracks[k];
+                        const vr = {
                             type: "track",
                             y: curY,
                             h: this.rowH,
                             group: grp,
-                            track: grp.tracks[k]
-                        });
+                            track: trk
+                        };
+                        this.vrows.push(vr);
+                        this._plToVRow.set(trk.plIndex, vr);
                         curY += this.rowH;
                     }
                     t = dEnd + 1;
@@ -853,7 +858,8 @@ const TracklistView = {
         const artSize = h - artMargin * 2;
 
         gr.FillSolidRect(artLeft + S1(1), y + artMargin + S1(1), artSize, artSize, RGBA(30, 30, 30, 90));
-        const coverThumb = ArtCache.getThumb(grp.metadb, artSize, AlbumArtId.front);
+        const allowFetch = (this.scrollTimer === null && !this.dragScroll);
+        const coverThumb = ArtCache.getThumb(grp.metadb, artSize, AlbumArtId.front, allowFetch);
         if (coverThumb) {
             drawImg(gr, coverThumb, artLeft, y + artMargin, artSize, artSize, 255);
         } else {
@@ -1173,23 +1179,19 @@ const TracklistView = {
 
     // --- Scrolling & Focus Sync ---
     scrollToPlaylistIndex(plIndex, center = false) {
-        for (let i = 0; i < this.vrows.length; i++) {
-            const vr = this.vrows[i];
-            if (vr.type === "track" && vr.track.plIndex === plIndex) {
-                let target = this.targetScrollY;
-                if (center) {
-                    target = vr.y - Math.max(0, Math.round((this.h - vr.h) / 2));
-                } else if (vr.y < this.scrollY) {
-                    target = vr.y - this.rowH;
-                } else if (vr.y + vr.h > this.scrollY + this.h) {
-                    target = vr.y + vr.h - this.h + this.rowH;
-                }
-                const maxS = Math.max(0, this.totalH - this.h);
-                this.targetScrollY = Math.max(0, Math.min(maxS, target));
-                this._startScrollAnim();
-                return;
-            }
+        const vr = this._plToVRow ? this._plToVRow.get(plIndex) : null;
+        if (!vr) return;
+        let target = this.targetScrollY;
+        if (center) {
+            target = vr.y - Math.max(0, Math.round((this.h - vr.h) / 2));
+        } else if (vr.y < this.scrollY) {
+            target = vr.y - this.rowH;
+        } else if (vr.y + vr.h > this.scrollY + this.h) {
+            target = vr.y + vr.h - this.h + this.rowH;
         }
+        const maxS = Math.max(0, this.totalH - this.h);
+        this.targetScrollY = Math.max(0, Math.min(maxS, target));
+        this._startScrollAnim();
     },
 
     jumpToPlayingTrack() {
@@ -1291,21 +1293,16 @@ const TracklistView = {
         const loc = plman.GetPlayingItemLocation();
         if (!loc || !loc.IsValid || loc.PlaylistIndex !== plIdx) return;
 
-        const targetIdx = loc.PlaylistItemIndex;
-        for (let i = 0; i < this.vrows.length; i++) {
-            const vr = this.vrows[i];
-            if (vr.type === "track" && vr.track.plIndex === targetIdx) {
-                const sy = Math.round(this.y + vr.y - this.scrollY);
-                const top = Math.max(this.y, sy);
-                const bot = Math.min(this.y + this.h, sy + vr.h);
-                if (bot <= top) return; // Not visible in viewport
-                const cw = this._contentW();
-                const repW = Math.min(cw, S(220));
-                const repX = this.x + cw - repW;
-                window.RepaintRect(repX, top, repW, bot - top);
-                return;
-            }
-        }
+        const vr = this._plToVRow ? this._plToVRow.get(loc.PlaylistItemIndex) : null;
+        if (!vr) return;
+        const sy = Math.round(this.y + vr.y - this.scrollY);
+        const top = Math.max(this.y, sy);
+        const bot = Math.min(this.y + this.h, sy + vr.h);
+        if (bot <= top) return; // Not visible in viewport
+        const cw = this._contentW();
+        const repW = Math.min(cw, S(220));
+        const repX = this.x + cw - repW;
+        window.RepaintRect(repX, top, repW, bot - top);
     },
 
     onPlaybackStop() {
@@ -1608,9 +1605,9 @@ const TracklistView = {
 
     onKeyDown(vkey) {
         const plIdx = plman.ActivePlaylist;
-        if (plIdx < 0) return;
+        if (plIdx < 0) return false;
         const count = plman.PlaylistItemCount(plIdx);
-        if (count === 0) return;
+        if (count === 0) return false;
 
         const ctrl = utils.IsKeyPressed(VK_CONTROL);
         if (ctrl && vkey === 0x41) { // Ctrl + A
@@ -1618,19 +1615,19 @@ const TracklistView = {
             for (let i = 0; i < count; i++) all.push(i);
             plman.SetPlaylistSelection(plIdx, all, true);
             window.RepaintRect(this.x, this.y, this.w, this.h);
-            return;
+            return true;
         }
 
         if (vkey === VK_DELETE) {
             plman.UndoBackup(plIdx);
             plman.RemovePlaylistSelection(plIdx, false);
-            return;
+            return true;
         }
 
         let focus = plman.GetPlaylistFocusItemIndex(plIdx);
         if (vkey === VK_RETURN && focus >= 0) {
             plman.ExecutePlaylistDefaultAction(plIdx, focus);
-            return;
+            return true;
         }
 
         if (vkey === VK_UP || vkey === VK_DOWN || vkey === VK_HOME || vkey === VK_END || vkey === VK_PGUP || vkey === VK_PGDN) {
@@ -1648,6 +1645,8 @@ const TracklistView = {
             plman.SetPlaylistFocusItem(plIdx, focus);
             this.anchorPlIndex = focus;
             this.scrollToPlaylistIndex(focus);
+            return true;
         }
+        return false;
     }
 };
